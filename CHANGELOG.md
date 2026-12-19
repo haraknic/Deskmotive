@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+### Added
+
+- **Game mode**: hardware or x264 H.264 over WebRTC for games and fast motion. Toggle with <kbd>G</kbd> in the viewer or start the host with `--mode game`. New flags `--game-encoder`, `--game-fps`, `--game-bitrate` and `--ffmpeg`.
+- Encoders tuned for latency: AMD AMF, NVIDIA NVENC, Intel Quick Sync, x264 and Media Foundation, with automatic fallback, and a switch from x264 to the GPU encoder when the CPU cannot keep up.
+- `?selftest` viewer flag that measures glass-to-glass latency, plus opt-in latency probes for development.
+
+### Changed
+
+- All viewers of a display now share one capture. Windows allows only one Desktop Duplication session per display and process, so a second viewer used to fall back to slow GDI capture.
+
+### Fixed
+
+- Encoder processes are tied to the host with a Windows job object (and the parent-death signal on Linux), so they can never outlive a crashed or killed host.
+
 ## [0.1.1] - 2026-12-19
 
 ### Fixed

@@ -50,9 +50,13 @@ type session struct {
 	latency  float64 // EWMA, ms
 	encodeMs float64 // EWMA
 	snapshot protocol.Stats
+
+	mode   string // "desktop" or "game"
+	offers chan string
+	client protocol.ClientStats // Game mode: the viewer's own measurements
 }
 
-func newSession(s *Server, id int, conn *websocket.Conn, remote string) *session {
+func newSession(s *Server, id int, conn *websocket.Conn, remote, mode string) *session {
 	sess := &session{
 		id:     id,
 		srv:    s,
@@ -61,6 +65,8 @@ func newSession(s *Server, id int, conn *websocket.Conn, remote string) *session
 		since:  time.Now(),
 		start:  time.Now(),
 		tokens: make(chan struct{}, maxInFlight),
+		mode:   mode,
+		offers: make(chan string, 1),
 	}
 	for i := 0; i < maxInFlight; i++ {
 		sess.tokens <- struct{}{}
@@ -83,6 +89,7 @@ func (v *session) info() ViewerInfo {
 		LatencyMs: v.snapshot.LatencyMs,
 		EncodeMs:  v.snapshot.EncodeMs,
 		Backend:   v.backend.Load().(string),
+		Mode:      v.mode,
 	}
 }
 
@@ -113,7 +120,12 @@ func (v *session) run() error {
 	go v.cursorLoop(ctx)
 	go v.statsLoop(ctx)
 
-	err := v.streamLoop(ctx)
+	var err error
+	if v.mode == "game" {
+		err = v.gameLoop(ctx)
+	} else {
+		err = v.streamLoop(ctx)
+	}
 	cancel(err)
 	if c := context.Cause(ctx); c != nil && !errors.Is(c, errSessionDone) {
 		return c
@@ -140,6 +152,30 @@ func (v *session) readLoop() error {
 			v.giveBack()
 		case "keyframe":
 			v.keyframe.Store(true)
+		case "webrtc-offer":
+			select {
+			case v.offers <- msg.SDP:
+			default:
+			}
+		case "selftest":
+			mode := "desktop"
+			if msg.Report["mode"] == 1 {
+				mode = "game"
+			}
+			r := msg.Report
+			if r["progress"] == 1 {
+				v.srv.cfg.Logf("viewer #%d self-test progress (%s): %v samples, %v frame callbacks, %v unreadable; so far p50 %.0f ms p90 %.0f ms",
+					v.id, mode, r["n"], r["calls"], r["misses"], r["p50"], r["p90"])
+				break
+			}
+			v.srv.cfg.Logf("viewer #%d self-test (%s, %v frames): glass-to-glass p50 %.0f ms, p90 %.0f ms, p99 %.0f ms, min %.0f, max %.0f, mean %.1f",
+				v.id, mode, r["n"], r["p50"], r["p90"], r["p99"], r["min"], r["max"], r["mean"])
+		case "client-stats":
+			if msg.Stats != nil {
+				v.statsMu.Lock()
+				v.client = *msg.Stats
+				v.statsMu.Unlock()
+			}
 		case "settings":
 			if msg.Quality > 0 {
 				v.quality.Store(int32(max(10, min(msg.Quality, 100))))
@@ -149,6 +185,19 @@ func (v *session) readLoop() error {
 			}
 		}
 	}
+}
+
+// latencyEstimate is the measured capture-to-screen latency in Desktop
+// mode. In Game mode the browser owns decoding and display, so it is the
+// viewer's estimate of the network and receive side: half the round trip,
+// jitter buffer, decode, and the wait until the frame is on screen. Encoder
+// time (a few ms on a GPU) is not included. Caller holds statsMu.
+func (v *session) latencyEstimate() float64 {
+	if v.mode != "game" {
+		return v.latency
+	}
+	c := v.client
+	return c.RTTMs/2 + c.JitterMs + c.DecodeMs + c.DisplayMs
 }
 
 // giveBack returns a flow-control token without ever blocking.
@@ -188,7 +237,7 @@ func (v *session) statsLoop(ctx context.Context) {
 				Type:      "stats",
 				FPS:       round1(float64(v.frames) / dt),
 				Kbps:      round1(float64(v.bytes*8) / 1000 / dt),
-				LatencyMs: round1(v.latency),
+				LatencyMs: round1(v.latencyEstimate()),
 				EncodeMs:  round1(v.encodeMs),
 			}
 			v.frames, v.bytes = 0, 0
@@ -282,7 +331,7 @@ func (v *session) streamLoop(ctx context.Context) error {
 				capt.Close()
 				capt = nil
 			}
-			c, err := v.srv.cfg.Open(idx)
+			c, err := v.srv.hub.Open(idx)
 			if err != nil {
 				if failures++; failures > 20 {
 					return err

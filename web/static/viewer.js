@@ -2,12 +2,15 @@ import {
   MSG_FRAME, MSG_CURSOR, parseFrame, parseCursor, messageType, mimeForCodec,
   fitRect, codeFromHash, backoffMs,
 } from "./protocol.js";
+import { GameStream, canPlayH264 } from "./game.js";
+import { startSelfTest } from "./selftest.js";
 
 const $ = (id) => document.getElementById(id);
 const canvas = $("screen");
 // desynchronized: lets Chromium skip the compositor queue (lower latency).
 const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
 const cursorEl = $("cursor");
+const video = $("video");
 
 const state = {
   ws: null,
@@ -22,7 +25,25 @@ const state = {
   drawChain: Promise.resolve(),
   decodeMs: 0,
   wakeLock: null,
+  mode: "desktop", // what this viewer asks for
+  game: null, // GameStream while in Game mode
+  gameAvailable: false,
 };
+
+// ?selftest: measure glass-to-glass latency (see selftest.js).
+const selfTest = new URLSearchParams(location.search).has("selftest")
+  ? startSelfTest({
+    source: () => (state.mode === "game" ? video : canvas),
+    report: (r) => {
+      console.log("deskmotive self-test", r);
+      send({ type: "selftest", report: { mode: state.mode === "game" ? 1 : 0, ...r } });
+    },
+  })
+  : null;
+
+function fmtKbps(k) {
+  return k >= 1000 ? `${(k / 1000).toFixed(1)} Mb/s` : `${k.toFixed(0)} kb/s`;
+}
 
 // ---------- UI helpers ----------
 
@@ -73,6 +94,10 @@ async function boot() {
     return retry();
   }
   $("version").textContent = `v${info.version}`;
+  state.gameAvailable = !!info.gameMode && canPlayH264();
+  const saved = localStorage.getItem("dm-mode");
+  state.mode = state.gameAvailable ? (saved || info.defaultMode || "desktop") : "desktop";
+  $("btn-mode").hidden = !state.gameAvailable;
   state.code = codeFromHash(location.hash) || sessionStorage.getItem("dm-code") || "";
   if (location.hash) history.replaceState(null, "", location.pathname);
   if (info.authRequired) {
@@ -115,7 +140,7 @@ function retry() {
 
 function connect() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  const ws = new WebSocket(`${proto}://${location.host}/ws?code=${encodeURIComponent(state.code)}`);
+  const ws = new WebSocket(`${proto}://${location.host}/ws?code=${encodeURIComponent(state.code)}&mode=${state.mode}`);
   ws.binaryType = "arraybuffer";
   state.ws = ws;
   setStatus("Connecting…");
@@ -131,6 +156,7 @@ function connect() {
   ws.onclose = () => {
     if (state.ws !== ws) return;
     state.ws = null;
+    stopGame();
     setStreaming(false);
     if (state.leaving) {
       setStatus("Disconnected.");
@@ -152,19 +178,86 @@ function onControl(msg) {
   if (msg.type === "hello") {
     state.width = msg.width;
     state.height = msg.height;
-    canvas.width = msg.width;
-    canvas.height = msg.height;
-    ctx.fillStyle = "#000";
-    ctx.fillRect(0, 0, msg.width, msg.height);
-    $("res").textContent = `Display ${msg.display + 1} · ${msg.width}×${msg.height}`;
+    const game = msg.mode === "game";
+    canvas.hidden = game;
+    video.hidden = !game;
+    $("btn-mode").classList.toggle("on", game);
+    $("l-lat").textContent = game ? "Net + display" : "Latency";
+    $("l-enc").textContent = game ? "RTT" : "Encode";
+    if (!game) {
+      canvas.width = msg.width;
+      canvas.height = msg.height;
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, msg.width, msg.height);
+    } else if (!state.game) {
+      startGame();
+    }
+    const enc = game && msg.encoder ? ` · Game · ${msg.encoder.split(" ")[0]}` : game ? " · Game" : "";
+    $("res").textContent = `Display ${msg.display + 1} · ${msg.width}×${msg.height}${enc}`;
     layout();
-  } else if (msg.type === "stats") {
+  } else if (msg.type === "webrtc-answer") {
+    state.game?.answer(msg.sdp).catch((err) => gameFailed(String(err)));
+  } else if (msg.type === "error") {
+    if (state.mode === "game") gameFailed(msg.message);
+  } else if (msg.type === "stats" && state.mode !== "game") {
     $("s-fps").textContent = msg.fps.toFixed(0);
     $("s-lat").textContent = `${msg.latencyMs.toFixed(0)} ms`;
-    $("s-kbps").textContent = msg.kbps >= 1000 ? `${(msg.kbps / 1000).toFixed(1)} Mb/s` : `${msg.kbps.toFixed(0)} kb/s`;
+    $("s-kbps").textContent = fmtKbps(msg.kbps);
     $("s-enc").textContent = `${msg.encodeMs.toFixed(1)} ms`;
     $("s-dec").textContent = `${state.decodeMs.toFixed(1)} ms`;
   }
+}
+
+// ---------- Game mode ----------
+
+let gameStatsTimer = 0;
+
+function startGame() {
+  state.game = new GameStream({
+    video,
+    send,
+    onFirstFrame: () => { if (!state.streaming) setStreaming(true); },
+    onError: gameFailed,
+    onFrame: () => selfTest?.(),
+  });
+  state.game.start().catch((err) => gameFailed(String(err)));
+  clearInterval(gameStatsTimer);
+  gameStatsTimer = setInterval(async () => {
+    const s = await state.game?.stats().catch(() => null);
+    if (!s) return;
+    $("s-fps").textContent = s.fps.toFixed(0);
+    $("s-lat").textContent = `${(s.rttMs / 2 + s.jitterMs + s.decodeMs + s.displayMs).toFixed(0)} ms`;
+    $("s-kbps").textContent = fmtKbps(s.kbps);
+    $("s-enc").textContent = `${s.rttMs.toFixed(1)} ms`;
+    $("s-dec").textContent = `${s.decodeMs.toFixed(1)} ms`;
+  }, 1000);
+}
+
+function stopGame() {
+  clearInterval(gameStatsTimer);
+  state.game?.close();
+  state.game = null;
+}
+
+// Game mode could not start: say why, then fall back to Desktop mode.
+function gameFailed(message) {
+  console.warn("deskmotive: game mode failed:", message);
+  stopGame();
+  switchMode("desktop", `Game mode unavailable: ${message}`);
+}
+
+function switchMode(mode, notice = "") {
+  if (mode === "game" && !state.gameAvailable) return;
+  state.mode = mode;
+  localStorage.setItem("dm-mode", mode);
+  if (notice) setStatus(notice, "warn");
+  const ws = state.ws;
+  state.ws = null; // reconnect without the "connection lost" path
+  ws?.close(1000, "switching mode");
+  stopGame();
+  setStreaming(false);
+  if (notice) showCard(true);
+  connect();
 }
 
 function onBinary(buf) {
@@ -195,6 +288,7 @@ function onFrame(buf) {
       ctx.drawImage(bmp, t.x, t.y);
       bmp.close();
     }
+    selfTest?.();
     state.decodeMs = state.decodeMs ? state.decodeMs * 0.85 + (performance.now() - t0) * 0.15 : performance.now() - t0;
     send({ type: "ack", id: frame.id, ts: frame.ts });
     if (!state.streaming) setStreaming(true);
@@ -246,12 +340,14 @@ function placeCursor() {
 function layout() {
   const f = fitRect(state.width, state.height, window.innerWidth, window.innerHeight);
   state.fit = f;
-  Object.assign(canvas.style, {
-    width: `${f.w}px`,
-    height: `${f.h}px`,
-    left: `${f.x}px`,
-    top: `${f.y}px`,
-  });
+  for (const el of [canvas, video]) {
+    Object.assign(el.style, {
+      width: `${f.w}px`,
+      height: `${f.h}px`,
+      left: `${f.x}px`,
+      top: `${f.y}px`,
+    });
+  }
   placeCursor();
 }
 
@@ -288,18 +384,21 @@ function toggleStats() {
 
 $("btn-full").addEventListener("click", toggleFullscreen);
 $("btn-stats").addEventListener("click", toggleStats);
+$("btn-mode").addEventListener("click", () => switchMode(state.mode === "game" ? "desktop" : "game"));
 $("btn-leave").addEventListener("click", () => {
   state.leaving = true;
   state.ws?.close(1000, "viewer left");
 });
 $("btn-reconnect").addEventListener("click", boot);
 canvas.addEventListener("dblclick", toggleFullscreen);
+video.addEventListener("dblclick", toggleFullscreen);
 document.addEventListener("fullscreenchange", layout);
 
 addEventListener("keydown", (ev) => {
   if (ev.target instanceof HTMLInputElement) return;
   if (ev.key === "f" || ev.key === "F") toggleFullscreen();
   else if (ev.key === "s" || ev.key === "S") toggleStats();
+  else if ((ev.key === "g" || ev.key === "G") && state.gameAvailable) switchMode(state.mode === "game" ? "desktop" : "game");
 });
 
 $("pair-form").addEventListener("submit", async (ev) => {

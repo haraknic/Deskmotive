@@ -127,6 +127,40 @@ An HDMI or DisplayPort "dummy plug" (a few dollars) makes the graphics card thin
 > [!TIP]
 > Turn off the laptop's screen saver and sleep timer while you use it as a monitor (Linux Mint: **System Settings → Power Management** and **Screensaver**). Browsers only allow pages to keep the screen awake over HTTPS, and Deskmotive is plain HTTP on your LAN.
 
+## Game mode
+
+Desktop mode (the default) sends sharp, lossless text and costs almost nothing when the screen is still. For games and fast motion there is **Game mode**: the PC encodes the display as H.264 video and streams it over **WebRTC**, the same technique browser cloud-gaming services use. Press <kbd>G</kbd> in the viewer, or start the host with `--mode game` to make it the default.
+
+**Why it is faster for motion**
+
+- **H.264 instead of image tiles.** A full 1080p screen changing at 120 fps costs about 20–40 Mbit/s instead of hundreds.
+- **UDP, not TCP.** A lost Wi-Fi packet is re-sent on its own (NACK) instead of stalling everything behind it, so there are no freeze-then-catch-up hiccups.
+- **No queues anywhere.** Deskmotive captures the screen itself (event-driven DXGI), converts it on all cores (≈1.5 ms per 1080p frame), and hands the encoder only the newest frame. The browser is told to show every frame the moment it is decoded (playout delay 0, no jitter buffer).
+
+**Requirements**
+
+- [FFmpeg](https://ffmpeg.org/download.html) on the PC: on `PATH`, next to `deskmotive.exe`, or passed with `--ffmpeg`. On Windows, `winget install Gyan.FFmpeg` is the quickest way.
+- A viewer browser that can decode H.264 over WebRTC: Chrome, Edge, Brave and Firefox all can. In Firefox, keep the *OpenH264* plugin enabled (`about:addons` → Plugins).
+
+**Encoders.** `--game-encoder auto` (the default) tries them in this order:
+
+| Encoder | Encode time, 1080p (measured) | Cost |
+| --- | --- | --- |
+| `x264` (first on CPUs with 8+ threads) | ≈4 ms | about 3–4 CPU cores |
+| `amf` (AMD), `nvenc` (NVIDIA), `qsv` (Intel) | ≈11 ms at 120 fps, ≈20 ms at 60 fps on AMD | almost no CPU |
+| `mf` (Windows Media Foundation) | depends on the driver | last resort |
+
+If the CPU encoder cannot keep up (say a demanding game is using the cores), `auto` switches to the GPU encoder by itself after two seconds.
+
+**Getting the lowest latency (rhythm games such as osu!)**
+
+1. Set the virtual display to **120 Hz or more** in the virtual display driver's settings. Capture can never be faster than the display's refresh rate.
+2. Match the virtual display's resolution to the laptop screen, so the laptop never scales.
+3. Wire the PC to the router; use 5 GHz Wi-Fi on the laptop, close to the router.
+4. Press <kbd>F</kbd> for fullscreen and <kbd>S</kbd> for stats. *Net + display* is the browser's own estimate of network, decode and display time.
+
+The video arrives on **UDP port 7777** (same number as the web page). When Windows Firewall asks, allow Deskmotive on private networks; that covers both.
+
 ## How it works
 
 ```mermaid
@@ -187,17 +221,23 @@ Every flag is optional.
 | `--no-browser` | off | Do not open the dashboard on start |
 | `--no-mdns` | off | Do not announce `deskmotive.local` |
 | `--advertise` | auto | IP or host name to show in the link and QR code, if auto-detection picks the wrong adapter |
+| `--mode` | `desktop` | Default stream mode for new viewers: `desktop` or `game` (viewers can switch with <kbd>G</kbd>) |
+| `--game-encoder` | `auto` | Game mode encoder: `auto`, `x264`, `amf`, `nvenc`, `qsv`, `mf` |
+| `--game-fps` | `120` | Game mode frame rate, 30–240 (also capped by the display's refresh rate) |
+| `--game-bitrate` | `30` | Game mode bitrate in Mbit/s, 2–200 |
+| `--ffmpeg` | auto | Path to FFmpeg for Game mode |
 | `--list` | | List displays and exit |
 | `--demo` | | Stream an animated test pattern (no display needed) |
 | `--version` | | Print the version |
 
-Viewer shortcuts: <kbd>F</kbd> fullscreen, <kbd>S</kbd> stats overlay, double-click to toggle fullscreen. Set `DESKMOTIVE_CAPTURE=gdi` to force the Windows GDI capturer.
+Viewer shortcuts: <kbd>F</kbd> fullscreen, <kbd>S</kbd> stats overlay, <kbd>G</kbd> Game mode, double-click to toggle fullscreen. Open the viewer with `?selftest` on the display it is watching to measure glass-to-glass latency (results appear in the host's console). Set `DESKMOTIVE_CAPTURE=gdi` to force the Windows GDI capturer.
 
 ## Security
 
 - The viewer and dashboard are served on your LAN only. Nothing is sent to the internet.
 - A new random **6-digit pairing code** is generated on every start (or set your own with `--code`). After five wrong codes, that address is locked out for a minute.
 - The **dashboard** (pairing code, display switch, stop button) only answers requests from the PC itself. Its Host header check blocks DNS rebinding, and state-changing calls need a custom header that other websites cannot send.
+- Game mode video travels over WebRTC (DTLS-SRTP, so it is encrypted) on UDP port 7777. The connection is only set up through the paired WebSocket.
 - Traffic is plain HTTP and WebSocket, which is normal for a home LAN but not encrypted. Do not run Deskmotive on networks you do not trust, such as public Wi-Fi.
 
 Found a vulnerability? See [SECURITY.md](SECURITY.md).
@@ -265,7 +305,9 @@ cmd/deskmotive/     entry point, flags, console banner
 internal/capture/   DXGI + GDI (Windows), X11 (Linux), synthetic test display
 internal/encoder/   tile differ, rectangle merging, parallel PNG/JPEG encoder
 internal/protocol/  binary wire format (mirrored in web/static/protocol.js)
-internal/server/    HTTP + WebSocket server, sessions, pairing, dashboard API
+internal/server/    HTTP + WebSocket server, sessions, pairing, dashboard API,
+                    shared per-display capture, Game mode WebRTC sessions
+internal/video/     Game mode: NV12 conversion, FFmpeg encoders, latency probes
 internal/netinfo/   LAN address discovery and ranking
 internal/discovery/ mDNS announcement (deskmotive.local)
 web/static/         viewer and dashboard (plain HTML, CSS and ES modules)

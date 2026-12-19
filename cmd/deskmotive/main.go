@@ -40,6 +40,11 @@ type options struct {
 	noMDNS    bool
 	demo      bool
 	advertise string
+	mode      string
+	ffmpeg    string
+	gameFPS   int
+	gameMbps  int
+	gameEnc   string
 	list      bool
 	showVer   bool
 }
@@ -58,6 +63,11 @@ func parseFlags(args []string) (options, error) {
 	fs.BoolVar(&o.noMDNS, "no-mdns", false, "do not announce deskmotive.local on the network")
 	fs.BoolVar(&o.demo, "demo", false, "stream an animated test pattern instead of a real display")
 	fs.StringVar(&o.advertise, "advertise", "", "address to show in the link and QR code (default: auto-detected LAN IP)")
+	fs.StringVar(&o.mode, "mode", "desktop", "default stream mode: desktop (crisp text, tiles) or game (GPU video, lowest latency)")
+	fs.StringVar(&o.ffmpeg, "ffmpeg", "", "path to ffmpeg for Game mode (default: next to deskmotive, then PATH)")
+	fs.IntVar(&o.gameFPS, "game-fps", 120, "Game mode frame rate (30-240; capped by the display's refresh rate)")
+	fs.IntVar(&o.gameMbps, "game-bitrate", 30, "Game mode bitrate in Mbit/s (2-200)")
+	fs.StringVar(&o.gameEnc, "game-encoder", "auto", "Game mode encoder: auto, x264 (lowest latency, uses CPU), amf, nvenc, qsv, mf")
 	fs.BoolVar(&o.list, "list", false, "list displays and exit")
 	fs.BoolVar(&o.showVer, "version", false, "print the version and exit")
 	fs.Usage = func() {
@@ -78,6 +88,20 @@ func parseFlags(args []string) (options, error) {
 	}
 	if o.code != "" && (strings.Trim(o.code, "0123456789") != "" || len(o.code) < 4 || len(o.code) > 12) {
 		return o, fmt.Errorf("--code must be 4 to 12 digits")
+	}
+	if o.mode != "desktop" && o.mode != "game" {
+		return o, fmt.Errorf("--mode must be desktop or game")
+	}
+	switch o.gameEnc {
+	case "auto", "x264", "amf", "nvenc", "qsv", "mf", "vaapi":
+	default:
+		return o, fmt.Errorf("--game-encoder must be auto, x264, amf, nvenc, qsv, mf or vaapi")
+	}
+	if o.gameFPS < 30 || o.gameFPS > 240 {
+		return o, fmt.Errorf("--game-fps must be between 30 and 240")
+	}
+	if o.gameMbps < 2 || o.gameMbps > 200 {
+		return o, fmt.Errorf("--game-bitrate must be between 2 and 200 (Mbit/s)")
 	}
 	if strings.ContainsAny(o.advertise, "/: ") {
 		return o, fmt.Errorf("--advertise takes a bare IP or host name, without scheme or port")
@@ -130,6 +154,12 @@ func run(o options) error {
 		Version: version,
 
 		Advertise: o.advertise,
+
+		DefaultMode:     o.mode,
+		FFmpeg:          o.ffmpeg,
+		GameFPS:         o.gameFPS,
+		GameBitrateKbps: o.gameMbps * 1000,
+		GameEncoder:     o.gameEnc,
 	}
 	if o.demo {
 		useDemo(&cfg)
@@ -255,6 +285,12 @@ func printBanner(srv *server.Server, ds []capture.Display, mdns bool) {
 		fmt.Printf("   %s%s\n", mark, d)
 	}
 	fmt.Println()
+
+	if srv.GameAvailable() {
+		fmt.Printf("  %sGame mode%s  %sready%s %s(press G in the viewer for GPU video over WebRTC)%s\n\n", bold, reset, green, reset, dim, reset)
+	} else {
+		fmt.Printf("  %sGame mode%s  %sunavailable: install FFmpeg (winget install Gyan.FFmpeg) or pass --ffmpeg%s\n\n", bold, reset, dim, reset)
+	}
 
 	urls := srv.URLs()
 	fmt.Printf("  %sOpen on your laptop%s\n", bold, reset)

@@ -53,6 +53,8 @@ kbd {
 body.viewer { overflow: hidden; background: #000; }
 .stage { position: fixed; inset: 0; background: #000; }
 .screen { position: absolute; display: block; image-rendering: auto; }
+video.screen { background: #000; object-fit: fill; }
+#btn-mode.on { color: #1a0f08; background: linear-gradient(135deg, var(--accent-2), var(--accent)); }
 body:not(.streaming) .screen { visibility: hidden; }
 body.idle, body.idle .screen { cursor: none; }
 

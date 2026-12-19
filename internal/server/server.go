@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 	"github.com/haraknic/Deskmotive/internal/capture"
 	"github.com/haraknic/Deskmotive/internal/encoder"
 	"github.com/haraknic/Deskmotive/internal/netinfo"
+	"github.com/haraknic/Deskmotive/internal/video"
 	"github.com/haraknic/Deskmotive/web"
 )
 
@@ -42,6 +44,14 @@ type Config struct {
 	// (an IP or host name, without scheme or port).
 	Advertise string
 
+	// Game mode (hardware H.264 over WebRTC).
+	DefaultMode     string // "desktop" (default) or "game"
+	FFmpeg          string // explicit FFmpeg path; found automatically if empty
+	GameFPS         int
+	GameBitrateKbps int
+	GameUDP         string // UDP listen address; ":<Port>" if empty
+	GameEncoder     string // "auto" or amf, nvenc, qsv, x264, mf, vaapi
+
 	// Hooks, replaceable for tests and demo mode.
 	Open     func(index int) (capture.Capturer, error)
 	Displays func() ([]capture.Display, error)
@@ -49,6 +59,8 @@ type Config struct {
 	Logf     func(format string, args ...any)
 	// OnQuit is called when "Stop" is pressed on the dashboard.
 	OnQuit func()
+	// StartVideo replaces the FFmpeg encoder (tests).
+	StartVideo func(ctx context.Context, spec video.Spec, first []byte) (video.Source, error)
 }
 
 // Server is the Deskmotive host.
@@ -65,6 +77,12 @@ type Server struct {
 	nextID  int
 	closed  bool
 	active  sync.WaitGroup // one per running viewer session
+
+	hub *captureHub
+
+	gameOnce sync.Once
+	game     *gameEngine
+	gameErr  error
 
 	dispMu   sync.Mutex
 	dispList []capture.Display
@@ -111,6 +129,16 @@ func New(cfg Config) *Server {
 	if cfg.Logf == nil {
 		cfg.Logf = log.Printf
 	}
+	if cfg.GameFPS <= 0 {
+		cfg.GameFPS = 120
+	}
+	cfg.GameFPS = min(cfg.GameFPS, 240)
+	if cfg.GameBitrateKbps <= 0 {
+		cfg.GameBitrateKbps = 30000
+	}
+	if cfg.DefaultMode != "game" {
+		cfg.DefaultMode = "desktop"
+	}
 	s := &Server{
 		cfg:     cfg,
 		pairing: NewPairing(cfg.Code, cfg.NoAuth),
@@ -122,6 +150,7 @@ func New(cfg Config) *Server {
 			EnableCompression: false, // pixels are already compressed
 		},
 	}
+	s.hub = newCaptureHub(cfg.Open, max(cfg.FPS, cfg.GameFPS))
 	s.display.Store(int32(cfg.Display))
 	s.routes()
 	return s
@@ -234,6 +263,8 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 		"app":          AppName,
 		"version":      s.cfg.Version,
 		"authRequired": s.pairing.Required(),
+		"gameMode":     s.GameAvailable(),
+		"defaultMode":  s.cfg.DefaultMode,
 	})
 }
 
@@ -267,6 +298,7 @@ type ViewerInfo struct {
 	LatencyMs float64 `json:"latencyMs"`
 	EncodeMs  float64 `json:"encodeMs"`
 	Backend   string  `json:"backend"`
+	Mode      string  `json:"mode"`
 }
 
 // Viewers returns a snapshot of connected viewers.
@@ -394,7 +426,11 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.nextID++
-	sess := newSession(s, s.nextID, conn, ip)
+	mode := r.URL.Query().Get("mode")
+	if mode != "game" && mode != "desktop" {
+		mode = s.cfg.DefaultMode
+	}
+	sess := newSession(s, s.nextID, conn, ip, mode)
 	s.viewers[sess.id] = sess
 	s.active.Add(1)
 	s.mu.Unlock()
@@ -424,6 +460,7 @@ func (s *Server) Close() {
 	}
 	s.mu.Unlock()
 	s.active.Wait()
+	s.closeGame()
 }
 
 func isClosedErr(err error) bool {
