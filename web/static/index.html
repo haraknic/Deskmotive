@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#0b0d12">
+  <title>Deskmotive · Viewer</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="viewer">
+  <main id="stage" class="stage" aria-live="polite">
+    <canvas id="screen" class="screen" width="16" height="9" aria-label="Shared screen"></canvas>
+    <div id="cursor" class="remote-cursor" hidden></div>
+  </main>
+
+  <section id="connect" class="connect">
+    <div class="card">
+      <img src="logo.svg" alt="" class="card-logo" width="64" height="64">
+      <h1>Deskmotive</h1>
+      <p class="muted">Use this device as a second monitor.</p>
+      <form id="pair-form" class="pair-form" autocomplete="off" hidden>
+        <label for="code">Pairing code</label>
+        <input id="code" name="code" inputmode="numeric" pattern="[0-9]*" maxlength="12"
+               placeholder="••••••" aria-describedby="pair-hint" autofocus>
+        <p id="pair-hint" class="hint">Shown in the Deskmotive window on the host PC.</p>
+        <button type="submit" class="btn primary">Connect</button>
+      </form>
+      <p id="status" class="status" role="status">Looking for the host…</p>
+      <button id="btn-reconnect" class="btn primary" type="button" hidden>Reconnect</button>
+      <p class="foot"><span id="version"></span> · press <kbd>F</kbd> for fullscreen, <kbd>S</kbd> for stats</p>
+    </div>
+  </section>
+
+  <nav id="toolbar" class="toolbar" aria-label="Viewer controls">
+    <span class="brand"><img src="logo.svg" alt="" width="18" height="18">Deskmotive</span>
+    <span id="res" class="chip"></span>
+    <span class="spacer"></span>
+    <button id="btn-stats" class="btn ghost" title="Toggle stats (S)">Stats</button>
+    <button id="btn-full" class="btn ghost" title="Fullscreen (F)">Fullscreen</button>
+    <button id="btn-leave" class="btn ghost" title="Disconnect">Disconnect</button>
+  </nav>
+
+  <aside id="hud" class="hud" hidden>
+    <dl>
+      <div><dt>FPS</dt><dd id="s-fps">–</dd></div>
+      <div><dt>Latency</dt><dd id="s-lat">–</dd></div>
+      <div><dt>Bitrate</dt><dd id="s-kbps">–</dd></div>
+      <div><dt>Encode</dt><dd id="s-enc">–</dd></div>
+      <div><dt>Decode</dt><dd id="s-dec">–</dd></div>
+    </dl>
+  </aside>
+
+  <script type="module" src="viewer.js"></script>
+</body>
+</html>
