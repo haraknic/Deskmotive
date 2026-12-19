@@ -6,6 +6,13 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-19
+
+### Fixed
+
+- Windows Defender flagged the `.exe` as `Behavior:Win32/DefenseEvasion.A!ml` when it started. The host opened the dashboard by launching `rundll32`, a pattern malware also uses; it now opens the browser through the regular Windows shell API.
+- The Windows build is no longer stripped of its symbol table, which reduces antivirus machine-learning false positives for Go programs.
+
 ## [0.1.0] - 2026-12-19
 
 First public release.
@@ -24,5 +31,6 @@ First public release.
 - `--demo` mode with synthetic displays for trying Deskmotive without a real screen.
 - CI: tests on Linux (race detector) and Windows, viewer tests in Node, packaging dry runs on every pull request, a gatekeeper bot that closes pull requests with failing tests, and automated releases of the Windows `.exe` and Linux AppImage.
 
-[Unreleased]: https://github.com/haraknic/Deskmotive/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/haraknic/Deskmotive/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/haraknic/Deskmotive/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/haraknic/Deskmotive/releases/tag/v0.1.0

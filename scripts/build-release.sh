@@ -21,6 +21,9 @@ DIST="$ROOT/dist"
 BUILD="$ROOT/build"
 APPIMAGETOOL="${APPIMAGETOOL:-appimagetool}"
 LDFLAGS="-s -w -X main.version=$VERSION"
+# Windows keeps its symbol table: stripped, unsigned Go executables are a
+# well-known source of antivirus machine-learning false positives.
+WIN_LDFLAGS="-X main.version=$VERSION"
 export CGO_ENABLED=0
 
 rm -rf "$ROOT/dist" "$ROOT/build"
@@ -40,7 +43,7 @@ trap 'rm -f "$ROOT"/cmd/deskmotive/rsrc_windows_*.syso' EXIT
     --product-version "$NUMERIC" --file-version "$NUMERIC" \
     --copyright "Deskmotive contributors, GPL-3.0" --original-filename deskmotive.exe
 )
-GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$LDFLAGS" \
+GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$WIN_LDFLAGS" \
   -o "$DIST/Deskmotive-windows-amd64.exe" ./cmd/deskmotive
 
 for arch in amd64 arm64; do
