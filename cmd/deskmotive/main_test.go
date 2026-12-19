@@ -26,6 +26,9 @@ func TestParseFlagsValidation(t *testing.T) {
 		{"--code", "12ab"},
 		{"--code", "12"},
 		{"--advertise", "http://x"},
+		{"--mode", "turbo"},
+		{"--game-fps", "10"},
+		{"--game-bitrate", "1"},
 		{"--advertise", "1.2.3.4:80"},
 		{"--nope"},
 	}

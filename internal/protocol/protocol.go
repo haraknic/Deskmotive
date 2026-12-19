@@ -170,6 +170,8 @@ type Hello struct {
 	Height   int    `json:"height"`
 	Display  int    `json:"display"`
 	ViewerID int    `json:"viewerId"`
+	Mode     string `json:"mode"` // "desktop" or "game"
+	Encoder  string `json:"encoder,omitempty"`
 }
 
 // Stats is sent to viewers about once a second.
@@ -188,4 +190,34 @@ type ClientMessage struct {
 	TimestampMs uint32 `json:"ts,omitempty"`
 	Quality     int    `json:"quality,omitempty"`
 	FPS         int    `json:"fps,omitempty"`
+	// SDP carries a WebRTC offer ("webrtc-offer").
+	SDP string `json:"sdp,omitempty"`
+	// Stats is the viewer's own measurement ("client-stats", Game mode).
+	Stats *ClientStats `json:"stats,omitempty"`
+	// Report is a latency self-test result ("selftest").
+	Report map[string]float64 `json:"report,omitempty"`
+}
+
+// ClientStats is what a Game mode viewer measures on its side.
+type ClientStats struct {
+	RTTMs     float64 `json:"rttMs"`
+	JitterMs  float64 `json:"jitterMs"`
+	DecodeMs  float64 `json:"decodeMs"`
+	DisplayMs float64 `json:"displayMs"` // receive → on screen
+	FPS       float64 `json:"fps"`
+	Lost      int     `json:"lost"`
+}
+
+// Answer is the host's reply to a WebRTC offer.
+type Answer struct {
+	Type string `json:"type"` // "webrtc-answer"
+	SDP  string `json:"sdp"`
+}
+
+// ErrorMessage tells the viewer something failed (for example, Game mode
+// is unavailable) so it can fall back.
+type ErrorMessage struct {
+	Type    string `json:"type"` // "error"
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
