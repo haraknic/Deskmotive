@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" fill="none">
+  <title>Deskmotive: turn any laptop into a low-latency second monitor</title>
+  <defs>
+    <radialGradient id="glowA" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(180 -40) rotate(40) scale(620 420)">
+      <stop stop-color="#FF7A45" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#FF7A45" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glowB" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(1180 440) rotate(-150) scale(640 380)">
+      <stop stop-color="#FF4F7B" stop-opacity=".26"/>
+      <stop offset="1" stop-color="#FF4F7B" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#FFB45A"/>
+      <stop offset=".55" stop-color="#FF7A45"/>
+      <stop offset="1" stop-color="#FF4F7B"/>
+    </linearGradient>
+    <linearGradient id="screenA" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#1B2131"/>
+      <stop offset="1" stop-color="#121621"/>
+    </linearGradient>
+    <linearGradient id="streak" x1="316" y1="0" x2="436" y2="0" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF7A45" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#FFB45A"/>
+      <stop offset="1" stop-color="#FF4F7B" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" stroke="#FFFFFF" stroke-opacity=".035"/>
+    </pattern>
+    <clipPath id="card"><rect width="1280" height="400" rx="24"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#card)">
+    <rect width="1280" height="400" fill="#0B0D12"/>
+    <rect width="1280" height="400" fill="url(#grid)"/>
+    <rect width="1280" height="400" fill="url(#glowA)"/>
+    <rect width="1280" height="400" fill="url(#glowB)"/>
+
+    <!-- wordmark -->
+    <g transform="translate(76 108)">
+      <g transform="scale(1.25)">
+        <rect x="4" y="9" width="34" height="24" rx="4.5" stroke="#FF9A5A" stroke-opacity=".55" stroke-width="3"/>
+        <rect x="21" y="20" width="39" height="28" rx="5.5" fill="url(#brand)"/>
+        <rect x="26" y="25" width="29" height="18" rx="2.5" fill="#12141C" fill-opacity=".82"/>
+        <path d="M31 34h10m-6-4.5h12M33 38.5h14" stroke="#FFB45A" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M35 54h12M41 48v6" stroke="#FF7A45" stroke-width="3.2" stroke-linecap="round"/>
+      </g>
+      <text x="98" y="58" fill="#EEF0F5" font-family="Inter, 'Segoe UI', Ubuntu, 'Helvetica Neue', Arial, sans-serif" font-size="60" font-weight="800" letter-spacing="-2">Deskmotive</text>
+    </g>
+    <text x="80" y="226" fill="#C9CEDA" font-family="Inter, 'Segoe UI', Ubuntu, 'Helvetica Neue', Arial, sans-serif" font-size="25" font-weight="500">Turn any laptop into a second monitor.</text>
+    <text x="80" y="262" fill="#8D94A6" font-family="Inter, 'Segoe UI', Ubuntu, 'Helvetica Neue', Arial, sans-serif" font-size="20">Local network only · single-digit-ms latency · just a browser.</text>
+
+    <!-- chips -->
+    <g font-family="'JetBrains Mono', 'Cascadia Code', Consolas, 'Ubuntu Mono', monospace" font-size="15" font-weight="600">
+      <rect x="80" y="296" width="76" height="34" rx="17" fill="#FF7A45" fill-opacity=".12" stroke="#FF7A45" stroke-opacity=".5"/>
+      <text x="118" y="318" fill="#FFB45A" text-anchor="middle">Go</text>
+      <rect x="166" y="296" width="132" height="34" rx="17" fill="#FFFFFF" fill-opacity=".04" stroke="#FFFFFF" stroke-opacity=".14"/>
+      <text x="232" y="318" fill="#C9CEDA" text-anchor="middle">WebSocket</text>
+      <rect x="308" y="296" width="128" height="34" rx="17" fill="#FFFFFF" fill-opacity=".04" stroke="#FFFFFF" stroke-opacity=".14"/>
+      <text x="372" y="318" fill="#C9CEDA" text-anchor="middle">DXGI · X11</text>
+      <rect x="446" y="296" width="108" height="34" rx="17" fill="#FFFFFF" fill-opacity=".04" stroke="#FFFFFF" stroke-opacity=".14"/>
+      <text x="500" y="318" fill="#C9CEDA" text-anchor="middle">GPL-3.0</text>
+    </g>
+
+    <!-- illustration: desktop PC monitor streaming to a laptop -->
+    <g transform="translate(676 66) scale(.84)">
+      <!-- PC monitor -->
+      <rect x="0" y="20" width="300" height="190" rx="14" fill="#161A24" stroke="#2C3242" stroke-width="2"/>
+      <rect x="14" y="34" width="272" height="150" rx="6" fill="url(#screenA)"/>
+      <rect x="28" y="50" width="116" height="74" rx="5" fill="#232A3B"/>
+      <rect x="28" y="50" width="116" height="14" rx="5" fill="#2E3650"/>
+      <rect x="156" y="50" width="116" height="118" rx="5" fill="#1F2536"/>
+      <path d="M168 76h70M168 92h88M168 108h56M168 124h80M168 140h44" stroke="#3A4360" stroke-width="6" stroke-linecap="round"/>
+      <rect x="28" y="134" width="116" height="34" rx="5" fill="url(#brand)" fill-opacity=".85"/>
+      <path d="M130 210h40l8 34h-56z" fill="#1A1F2B"/>
+      <rect x="96" y="242" width="108" height="10" rx="5" fill="#222837"/>
+      <text x="150" y="282" fill="#6D7487" text-anchor="middle" font-family="Inter, 'Segoe UI', Ubuntu, Arial, sans-serif" font-size="15">your PC</text>
+
+      <!-- motion streaks -->
+      <g stroke-linecap="round">
+        <path d="M318 96h86" stroke="url(#streak)" stroke-width="5">
+          <animate attributeName="stroke-dasharray" values="0 120;86 120;0 120" dur="2.4s" repeatCount="indefinite"/>
+        </path>
+        <path d="M324 122h108" stroke="url(#streak)" stroke-width="6">
+          <animate attributeName="stroke-dasharray" values="0 140;108 140;0 140" dur="2.4s" begin=".3s" repeatCount="indefinite"/>
+        </path>
+        <path d="M318 148h80" stroke="url(#streak)" stroke-width="5">
+          <animate attributeName="stroke-dasharray" values="0 120;80 120;0 120" dur="2.4s" begin=".6s" repeatCount="indefinite"/>
+        </path>
+      </g>
+
+      <!-- laptop -->
+      <g transform="translate(446 64)">
+        <rect x="0" y="0" width="206" height="132" rx="10" fill="#161A24" stroke="#FF7A45" stroke-opacity=".7" stroke-width="2"/>
+        <rect x="10" y="10" width="186" height="112" rx="4" fill="url(#screenA)"/>
+        <rect x="20" y="20" width="166" height="56" rx="4" fill="#232A3B"/>
+        <path d="M30 36h90M30 50h120M30 64h70" stroke="#3A4360" stroke-width="5" stroke-linecap="round"/>
+        <rect x="20" y="84" width="78" height="28" rx="4" fill="url(#brand)" fill-opacity=".85"/>
+        <rect x="106" y="84" width="80" height="28" rx="4" fill="#1F2536"/>
+        <path d="M-18 132h242l-14 14H-4z" fill="#222837"/>
+        <rect x="80" y="134" width="46" height="5" rx="2.5" fill="#2E3650"/>
+        <text x="103" y="176" fill="#6D7487" text-anchor="middle" font-family="Inter, 'Segoe UI', Ubuntu, Arial, sans-serif" font-size="15">your laptop</text>
+      </g>
+    </g>
+  </g>
+  <rect x=".5" y=".5" width="1279" height="399" rx="23.5" stroke="#FFFFFF" stroke-opacity=".08"/>
+</svg>

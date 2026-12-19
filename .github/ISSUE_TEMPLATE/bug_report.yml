@@ -1,0 +1,44 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Deskmotive version
+      description: Output of `deskmotive --version`
+      placeholder: deskmotive 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: host
+    attributes:
+      label: Host OS
+      placeholder: Windows 11 23H2
+    validations:
+      required: true
+  - type: input
+    id: viewer
+    attributes:
+      label: Viewer device and browser
+      placeholder: Linux Mint 22, Firefox 133
+    validations:
+      required: true
+  - type: textarea
+    id: stats
+    attributes:
+      label: Stats overlay
+      description: Press S in the viewer and paste the numbers (FPS, latency, bitrate, encode, decode).
+  - type: textarea
+    id: logs
+    attributes:
+      label: Console output
+      description: Anything the host printed in its console window.
+      render: text
