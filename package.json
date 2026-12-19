@@ -1,0 +1,9 @@
+{
+  "name": "deskmotive-web",
+  "private": true,
+  "description": "Browser viewer tests for Deskmotive (no dependencies).",
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"web/test/*.test.mjs\""
+  }
+}
