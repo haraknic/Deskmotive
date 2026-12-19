@@ -214,6 +214,12 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 </details>
 
 <details>
+<summary><b>Windows Defender or SmartScreen blocks the download</b></summary>
+
+Deskmotive captures the screen and serves it over the network, which is exactly what remote-access malware does, and the `.exe` is not code-signed yet. That combination can trip antivirus heuristics. Version 0.1.1 removed the behaviour that triggered `Behavior:Win32/DefenseEvasion.A!ml` in 0.1.0. If your antivirus still complains, check the file against `SHA256SUMS.txt` from the release, and please [open an issue](https://github.com/haraknic/Deskmotive/issues) with the detection name. False positives can also be reported to Microsoft at [microsoft.com/wdsi/filesubmission](https://www.microsoft.com/wdsi/filesubmission).
+</details>
+
+<details>
 <summary><b>Why isn't it 127.0.0.1?</b></summary>
 
 `127.0.0.x` is the *loopback* range: it always means "this same machine", so the laptop can never reach the PC through it. Your router gives the PC a LAN address such as `192.168.1.42`, and that is what the laptop opens. If the laptop resolves mDNS (Linux Mint does, through Avahi), `http://deskmotive.local:7777` works too.

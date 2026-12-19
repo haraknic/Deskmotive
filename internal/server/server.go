@@ -63,6 +63,8 @@ type Server struct {
 	mu      sync.Mutex
 	viewers map[int]*session
 	nextID  int
+	closed  bool
+	active  sync.WaitGroup // one per running viewer session
 
 	dispMu   sync.Mutex
 	dispList []capture.Display
@@ -374,15 +376,29 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "too many wrong codes, try again in a minute", http.StatusTooManyRequests)
 		return
 	}
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		http.Error(w, "Deskmotive is shutting down", http.StatusServiceUnavailable)
+		return
+	}
 	conn, err := s.upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return // the upgrader already replied
 	}
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		conn.Close()
+		return
+	}
 	s.nextID++
 	sess := newSession(s, s.nextID, conn, ip)
 	s.viewers[sess.id] = sess
+	s.active.Add(1)
 	s.mu.Unlock()
+	defer s.active.Done()
 	s.cfg.Logf("viewer #%d connected from %s", sess.id, ip)
 
 	err = sess.run()
@@ -395,6 +411,19 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.cfg.Logf("viewer #%d disconnected", sess.id)
 	}
+}
+
+// Close disconnects every viewer and waits for their sessions to finish.
+// WebSocket connections are hijacked from net/http, so http.Server.Shutdown
+// alone neither closes nor waits for them.
+func (s *Server) Close() {
+	s.mu.Lock()
+	s.closed = true
+	for _, v := range s.viewers {
+		v.conn.Close()
+	}
+	s.mu.Unlock()
+	s.active.Wait()
 }
 
 func isClosedErr(err error) bool {

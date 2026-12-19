@@ -196,6 +196,7 @@ func run(o options) error {
 		sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		httpSrv.Shutdown(sctx)
+		srv.Close()
 		return nil
 	case err := <-errc:
 		if errors.Is(err, http.ErrServerClosed) {

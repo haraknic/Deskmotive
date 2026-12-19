@@ -64,7 +64,10 @@ func newTestServer(t *testing.T, mutate func(*Config)) (*Server, *httptest.Serve
 	}
 	s := New(cfg)
 	ts := httptest.NewServer(s.Handler())
+	// Cleanups run last-in first-out: viewers are gone (and done logging)
+	// before the test ends.
 	t.Cleanup(ts.Close)
+	t.Cleanup(s.Close)
 	return s, ts, fh
 }
 
@@ -466,6 +469,30 @@ func TestAdvertiseOverridesURLs(t *testing.T) {
 	srv, _, _ := newTestServer(t, func(c *Config) { c.Advertise = "192.168.1.42"; c.Port = 7777 })
 	if urls := srv.URLs(); len(urls) != 1 || urls[0] != "http://192.168.1.42:7777/" {
 		t.Fatalf("URLs = %v", urls)
+	}
+}
+
+func TestCloseDisconnectsViewers(t *testing.T) {
+	srv, ts, _ := newTestServer(t, nil)
+	conn, _, err := dial(t, ts, "123456")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	st := &stream{t: t, conn: conn}
+	st.until(isText("hello"))
+	done := make(chan struct{})
+	go func() { srv.Close(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("Close did not return")
+	}
+	if n := len(srv.Viewers()); n != 0 {
+		t.Fatalf("%d viewers still registered after Close", n)
+	}
+	if _, _, err := dial(t, ts, "123456"); err == nil {
+		t.Fatal("a closed server accepted a new viewer")
 	}
 }
 
