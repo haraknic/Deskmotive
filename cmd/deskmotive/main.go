@@ -1,0 +1,294 @@
+// Command deskmotive turns any device with a browser into a low-latency
+// second monitor for this computer, over your local network.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"math"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strings"
+	"syscall"
+	"time"
+
+	qrcode "github.com/skip2/go-qrcode"
+
+	"github.com/haraknic/Deskmotive/internal/capture"
+	"github.com/haraknic/Deskmotive/internal/discovery"
+	"github.com/haraknic/Deskmotive/internal/encoder"
+	"github.com/haraknic/Deskmotive/internal/netinfo"
+	"github.com/haraknic/Deskmotive/internal/server"
+)
+
+// version is stamped at build time: -ldflags "-X main.version=1.2.3".
+var version = "dev"
+
+type options struct {
+	port      int
+	display   int
+	fps       int
+	quality   int
+	codec     string
+	code      string
+	noAuth    bool
+	noBrowser bool
+	noMDNS    bool
+	demo      bool
+	advertise string
+	list      bool
+	showVer   bool
+}
+
+func parseFlags(args []string) (options, error) {
+	var o options
+	fs := flag.NewFlagSet("deskmotive", flag.ContinueOnError)
+	fs.IntVar(&o.port, "port", 7777, "TCP port to listen on")
+	fs.IntVar(&o.display, "display", -1, "display index to share (default: first non-primary display)")
+	fs.IntVar(&o.fps, "fps", 60, "maximum frames per second (5-240)")
+	fs.IntVar(&o.quality, "quality", 80, "JPEG quality for photographic regions (10-100)")
+	fs.StringVar(&o.codec, "codec", "auto", "tile codec: auto (lossless text, JPEG photos), jpeg or png")
+	fs.StringVar(&o.code, "code", "", "fixed pairing code (default: random 6 digits each start)")
+	fs.BoolVar(&o.noAuth, "no-auth", false, "do not require a pairing code (trusted networks only)")
+	fs.BoolVar(&o.noBrowser, "no-browser", false, "do not open the host dashboard on start")
+	fs.BoolVar(&o.noMDNS, "no-mdns", false, "do not announce deskmotive.local on the network")
+	fs.BoolVar(&o.demo, "demo", false, "stream an animated test pattern instead of a real display")
+	fs.StringVar(&o.advertise, "advertise", "", "address to show in the link and QR code (default: auto-detected LAN IP)")
+	fs.BoolVar(&o.list, "list", false, "list displays and exit")
+	fs.BoolVar(&o.showVer, "version", false, "print the version and exit")
+	fs.Usage = func() {
+		fmt.Fprintf(fs.Output(), "Deskmotive %s: use any device with a browser as a second monitor.\n\nUsage:\n  deskmotive [flags]\n\nFlags:\n", version)
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		return o, err
+	}
+	if o.port < 1 || o.port > 65535 {
+		return o, fmt.Errorf("--port must be between 1 and 65535")
+	}
+	if o.fps < 5 || o.fps > 240 {
+		return o, fmt.Errorf("--fps must be between 5 and 240")
+	}
+	if o.quality < 10 || o.quality > 100 {
+		return o, fmt.Errorf("--quality must be between 10 and 100")
+	}
+	if o.code != "" && (strings.Trim(o.code, "0123456789") != "" || len(o.code) < 4 || len(o.code) > 12) {
+		return o, fmt.Errorf("--code must be 4 to 12 digits")
+	}
+	if strings.ContainsAny(o.advertise, "/: ") {
+		return o, fmt.Errorf("--advertise takes a bare IP or host name, without scheme or port")
+	}
+	return o, nil
+}
+
+// defaultDisplay picks the display most likely meant to be the "second
+// monitor": the first one that is not the primary.
+func defaultDisplay(ds []capture.Display) int {
+	for _, d := range ds {
+		if !d.Primary {
+			return d.Index
+		}
+	}
+	return 0
+}
+
+func main() {
+	o, err := parseFlags(os.Args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		return
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "deskmotive:", err)
+		os.Exit(2)
+	}
+	if o.showVer {
+		fmt.Println("deskmotive", version)
+		return
+	}
+	if err := run(o); err != nil {
+		fmt.Fprintln(os.Stderr, "deskmotive:", err)
+		os.Exit(1)
+	}
+}
+
+func run(o options) error {
+	mode, err := encoder.ParseMode(o.codec)
+	if err != nil {
+		return err
+	}
+	cfg := server.Config{
+		Port:    o.port,
+		FPS:     o.fps,
+		Quality: o.quality,
+		Mode:    mode,
+		Code:    o.code,
+		NoAuth:  o.noAuth,
+		Version: version,
+
+		Advertise: o.advertise,
+	}
+	if o.demo {
+		useDemo(&cfg)
+	}
+	displays := capture.Displays
+	if cfg.Displays != nil {
+		displays = cfg.Displays
+	}
+	ds, err := displays()
+	if err != nil {
+		return fmt.Errorf("cannot list displays: %w (try --demo to test without a display)", err)
+	}
+	if o.list {
+		for _, d := range ds {
+			fmt.Println(d)
+		}
+		return nil
+	}
+	cfg.Display = o.display
+	if cfg.Display < 0 {
+		cfg.Display = defaultDisplay(ds)
+	}
+	if cfg.Display >= len(ds) {
+		return fmt.Errorf("display %d does not exist; run with --list to see them", cfg.Display)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	cfg.OnQuit = stop
+
+	srv := server.New(cfg)
+	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", o.port))
+	if err != nil {
+		return fmt.Errorf("cannot listen on port %d: %w (is Deskmotive already running? try --port)", o.port, err)
+	}
+	httpSrv := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+
+	var ann *discovery.Announcer
+	if !o.noMDNS {
+		var ips []net.IP
+		for _, a := range netinfo.LANAddrs() {
+			ips = append(ips, net.IP(a.IP.AsSlice()))
+		}
+		if a, err := discovery.Announce(o.port, ips, version); err == nil {
+			ann = a
+		}
+	}
+	defer ann.Close()
+
+	printBanner(srv, ds, ann != nil)
+
+	if !o.noBrowser {
+		go func() {
+			time.Sleep(300 * time.Millisecond)
+			openBrowser(fmt.Sprintf("http://127.0.0.1:%d/host", o.port))
+		}()
+	}
+
+	errc := make(chan error, 1)
+	go func() { errc <- httpSrv.Serve(ln) }()
+	select {
+	case <-ctx.Done():
+		fmt.Println("\nShutting down…")
+		sctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		httpSrv.Shutdown(sctx)
+		return nil
+	case err := <-errc:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	}
+}
+
+// useDemo swaps in two synthetic displays (a 1080p "main monitor" and a
+// laptop-sized "virtual display" to its right) and an orbiting cursor.
+func useDemo(cfg *server.Config) {
+	demo := []capture.Display{
+		{Index: 0, Width: 1920, Height: 1080, Primary: true},
+		{Index: 1, X: 1920, Y: 156, Width: 1366, Height: 768},
+	}
+	cfg.Displays = func() ([]capture.Display, error) { return demo, nil }
+	cfg.Open = func(i int) (capture.Capturer, error) {
+		if i < 0 || i >= len(demo) {
+			return nil, fmt.Errorf("display %d does not exist", i)
+		}
+		return capture.NewSynthetic(demo[i].Width, demo[i].Height), nil
+	}
+	start := time.Now()
+	cfg.Cursor = func() (capture.Cursor, error) {
+		t := time.Since(start).Seconds()
+		d := demo[1]
+		return capture.Cursor{
+			X:       d.X + d.Width/2 + int(380*math.Cos(t)),
+			Y:       d.Y + d.Height/2 + int(220*math.Sin(t*1.3)),
+			Visible: true,
+		}, nil
+	}
+}
+
+const (
+	bold   = "\x1b[1m"
+	dim    = "\x1b[2m"
+	orange = "\x1b[38;5;209m"
+	green  = "\x1b[38;5;78m"
+	reset  = "\x1b[0m"
+)
+
+func printBanner(srv *server.Server, ds []capture.Display, mdns bool) {
+	enableANSI()
+	cfg := srv.Config()
+	fmt.Printf("\n  %s%s▌ Deskmotive%s %s%s%s\n", bold, orange, reset, dim, version, reset)
+	fmt.Printf("  %sYour second monitor, over the local network.%s\n\n", dim, reset)
+
+	fmt.Printf("  %sDisplays%s\n", bold, reset)
+	for _, d := range ds {
+		mark := "  "
+		if d.Index == cfg.Display {
+			mark = green + "▶ " + reset
+		}
+		fmt.Printf("   %s%s\n", mark, d)
+	}
+	fmt.Println()
+
+	urls := srv.URLs()
+	fmt.Printf("  %sOpen on your laptop%s\n", bold, reset)
+	if len(urls) == 0 {
+		fmt.Printf("   No LAN address found. Connect to Wi-Fi or Ethernet.\n")
+	}
+	for i, u := range urls {
+		if i == 0 {
+			fmt.Printf("   %s%s%s\n", orange+bold, u, reset)
+		} else {
+			fmt.Printf("   %s%s%s\n", dim, u, reset)
+		}
+	}
+	if mdns {
+		fmt.Printf("   %shttp://%s.local:%d/%s\n", dim, discovery.Hostname, cfg.Port, reset)
+	}
+	if srv.Pairing().Required() {
+		fmt.Printf("\n  %sPairing code%s  %s%s%s\n", bold, reset, orange+bold, spaced(srv.Pairing().Code()), reset)
+	} else {
+		fmt.Printf("\n  %sPairing disabled (--no-auth).%s\n", dim, reset)
+	}
+	if len(urls) > 0 {
+		if q, err := qrcode.New(srv.ShareURL(urls[0]), qrcode.Low); err == nil {
+			fmt.Printf("\n  %sOr scan to connect:%s\n", dim, reset)
+			for _, line := range strings.Split(strings.TrimRight(q.ToSmallString(false), "\n"), "\n") {
+				fmt.Println("   " + line)
+			}
+		}
+	}
+	fmt.Printf("\n  %sDashboard: http://127.0.0.1:%d/host  ·  Ctrl+C to stop%s\n\n", dim, cfg.Port, reset)
+}
+
+func spaced(code string) string {
+	if len(code) == 6 {
+		return code[:3] + " " + code[3:]
+	}
+	return code
+}

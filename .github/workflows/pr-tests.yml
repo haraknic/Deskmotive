@@ -1,0 +1,55 @@
+# Runs on every pull request. If anything here fails, "PR Gatekeeper"
+# comments on the pull request and closes it.
+name: PR Tests
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review, edited]
+
+concurrency:
+  group: pr-tests-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  title:
+    name: Semantic PR title
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Conventional Commits format
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|perf|refactor|docs|test|build|ci|chore|style|revert)(\([a-z0-9._-]+\))?!?: .{3,}'
+          if printf '%s' "$TITLE" | grep -Eq "$pattern"; then
+            echo "PR title OK: $TITLE"
+          else
+            echo "::error::PR title must follow Conventional Commits, e.g. 'feat(viewer): add stats overlay' or 'fix: handle display hot-plug'."
+            exit 1
+          fi
+
+  tests:
+    name: Tests
+    # Editing only the title/description re-runs the title check, not the suite.
+    if: github.event.action != 'edited'
+    uses: ./.github/workflows/tests.yml
+
+  package:
+    name: Packaging dry run
+    if: github.event.action != 'edited'
+    needs: tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Install packaging tools
+        run: ./scripts/install-packaging-tools.sh
+      - name: Build all artifacts
+        run: ./scripts/build-release.sh "0.0.0-pr.${{ github.event.pull_request.number }}"
+        env:
+          APPIMAGETOOL: ${{ runner.temp }}/appimagetool

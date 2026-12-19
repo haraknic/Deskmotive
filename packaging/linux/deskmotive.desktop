@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Deskmotive
+GenericName=Second Monitor Host
+Comment=Use any device with a browser as a low-latency second monitor
+Exec=deskmotive
+Icon=deskmotive
+Terminal=true
+Categories=Utility;Network;
+Keywords=monitor;display;screen;extend;stream;

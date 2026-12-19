@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Deskmotive · Host</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="host">
+  <div class="wrap">
+    <header class="top">
+      <img src="logo.svg" alt="" width="40" height="40">
+      <h1>Deskmotive</h1>
+      <span id="live" class="live">Waiting for a viewer</span>
+      <span id="version" class="chip"></span>
+      <button id="btn-stop" class="btn" type="button" title="Stop sharing and quit Deskmotive">Stop</button>
+    </header>
+
+    <div class="grid">
+      <section class="panel" aria-labelledby="h-connect">
+        <h2 id="h-connect">Connect your laptop</h2>
+        <div class="connect-box">
+          <div>
+            <p class="lead">Open this in the laptop's browser:</p>
+            <a id="url" class="url" href="#" target="_blank" rel="noreferrer">…</a>
+            <div id="url-alt" class="url-alt"></div>
+            <div id="code-wrap">
+              <p class="code-label">Pairing code</p>
+              <div id="code" class="code">––––––</div>
+            </div>
+          </div>
+          <img id="qr" class="qr" alt="QR code linking to the viewer with the pairing code" width="168" height="168">
+        </div>
+      </section>
+
+      <section class="panel" aria-labelledby="h-display">
+        <h2 id="h-display">Display to share</h2>
+        <div id="monitors" class="monitors" role="radiogroup" aria-label="Displays"></div>
+        <p class="note">Pick the <strong>virtual</strong> display so the laptop extends your desktop.
+          No virtual display yet? See the
+          <a href="https://github.com/haraknic/Deskmotive#make-it-a-real-second-monitor" target="_blank" rel="noreferrer">setup guide</a>.</p>
+      </section>
+
+      <section class="panel span" aria-labelledby="h-viewers">
+        <h2 id="h-viewers">Viewers</h2>
+        <table id="viewers" hidden>
+          <thead><tr><th>#</th><th>Address</th><th>FPS</th><th>Latency</th><th>Bitrate</th><th>Encode</th><th>Backend</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p id="no-viewers" class="empty">Nobody is watching yet. Open the link above on your laptop.</p>
+      </section>
+    </div>
+  </div>
+  <script type="module" src="host.js"></script>
+</body>
+</html>
