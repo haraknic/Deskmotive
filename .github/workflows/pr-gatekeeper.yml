@@ -1,0 +1,76 @@
+# The gatekeeper bot. When "PR Tests" fails on the current head of a pull
+# request, it labels the PR, explains what failed and closes it. Reopening
+# the PR (after pushing a fix) re-runs the tests; a green run clears the label.
+#
+# It runs from workflow_run so it has a write token even for pull requests
+# from forks, while never executing code from the pull request itself.
+name: PR Gatekeeper
+
+on:
+  workflow_run:
+    workflows: ["PR Tests"]
+    types: [completed]
+
+permissions:
+  pull-requests: write
+  issues: write
+
+jobs:
+  close-failing:
+    name: Close PRs with failing tests
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Find the pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          number="$(gh pr list --repo "$REPO" --state open --limit 200 --json number,headRefOid \
+            --jq ".[] | select(.headRefOid == \"$HEAD_SHA\") | .number" | head -n 1)"
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          if [ -z "$number" ]; then
+            echo "No open pull request has $HEAD_SHA as its head (closed or updated since). Nothing to do."
+          fi
+      - name: Label, comment and close
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ steps.pr.outputs.number }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          gh label create tests-failing --repo "$REPO" --color B60205 \
+            --description "Closed by the gatekeeper because PR Tests failed" 2>/dev/null || true
+          gh pr edit "$NUMBER" --repo "$REPO" --add-label tests-failing
+          {
+            echo "### :no_entry: Closed by the PR Gatekeeper"
+            echo
+            echo "[PR Tests]($RUN_URL) failed on \`${HEAD_SHA:0:7}\`, so this pull request was closed automatically."
+            echo
+            echo "**To get it reopened:**"
+            echo "1. Run the checks locally: \`go test ./...\` and \`npm test\` (and \`gofmt -l .\` must print nothing)."
+            echo "2. Push a fix to this branch."
+            echo "3. Reopen the pull request. The tests run again, and a green run removes the \`tests-failing\` label."
+          } > body.md
+          gh pr close "$NUMBER" --repo "$REPO" --comment "$(cat body.md)"
+
+  clear-label:
+    name: Clear the failing label after a green run
+    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          number="$(gh pr list --repo "$REPO" --state open --label tests-failing --json number,headRefOid \
+            --jq ".[] | select(.headRefOid == \"$HEAD_SHA\") | .number" | head -n 1)"
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --repo "$REPO" --remove-label tests-failing
+            echo "Removed tests-failing from #$number"
+          fi
