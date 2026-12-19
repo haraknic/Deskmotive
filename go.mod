@@ -5,7 +5,7 @@ go 1.27.2
 require (
 	github.com/gorilla/websocket v1.5.3
 	github.com/hashicorp/mdns v1.0.7
-	github.com/jezek/xgb v1.1.1
+	github.com/jezek/xgb v1.3.1
 	github.com/kbinani/screenshot v0.0.0-20250624051815-089614a94018
 	github.com/kirides/go-d3d v1.0.1
 	github.com/pion/interceptor v0.1.53
