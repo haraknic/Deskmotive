@@ -1,0 +1,23 @@
+# Build output
+/dist/
+/build/
+/deskmotive
+/deskmotive.exe
+*.exe
+*.syso
+*.AppImage
+
+# Go
+coverage.out
+*.test
+*.prof
+
+# Node (tests only, no dependencies)
+node_modules/
+
+# Editors and OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
