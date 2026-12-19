@@ -331,7 +331,7 @@ func (v *session) streamLoop(ctx context.Context) error {
 				capt.Close()
 				capt = nil
 			}
-			c, err := v.srv.cfg.Open(idx)
+			c, err := v.srv.hub.Open(idx)
 			if err != nil {
 				if failures++; failures > 20 {
 					return err

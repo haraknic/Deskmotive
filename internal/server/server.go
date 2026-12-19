@@ -78,6 +78,8 @@ type Server struct {
 	closed  bool
 	active  sync.WaitGroup // one per running viewer session
 
+	hub *captureHub
+
 	gameOnce sync.Once
 	game     *gameEngine
 	gameErr  error
@@ -148,6 +150,7 @@ func New(cfg Config) *Server {
 			EnableCompression: false, // pixels are already compressed
 		},
 	}
+	s.hub = newCaptureHub(cfg.Open, max(cfg.FPS, cfg.GameFPS))
 	s.display.Store(int32(cfg.Display))
 	s.routes()
 	return s

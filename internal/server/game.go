@@ -293,7 +293,7 @@ func (v *session) gameLoop(ctx context.Context) error {
 			return fmt.Errorf("display %d unavailable", idx)
 		}
 		d := ds[idx]
-		capt, err := v.srv.cfg.Open(idx)
+		capt, err := v.srv.hub.Open(idx)
 		if err != nil {
 			v.sendError("capture", err)
 			return err

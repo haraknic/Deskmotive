@@ -286,6 +286,12 @@ func printBanner(srv *server.Server, ds []capture.Display, mdns bool) {
 	}
 	fmt.Println()
 
+	if srv.GameAvailable() {
+		fmt.Printf("  %sGame mode%s  %sready%s %s(press G in the viewer for GPU video over WebRTC)%s\n\n", bold, reset, green, reset, dim, reset)
+	} else {
+		fmt.Printf("  %sGame mode%s  %sunavailable: install FFmpeg (winget install Gyan.FFmpeg) or pass --ffmpeg%s\n\n", bold, reset, dim, reset)
+	}
+
 	urls := srv.URLs()
 	fmt.Printf("  %sOpen on your laptop%s\n", bold, reset)
 	if len(urls) == 0 {
