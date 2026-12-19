@@ -1,0 +1,74 @@
+# Reusable test suite. Called by "PR Tests" on every pull request and by
+# "Release" before anything is built, so nothing untested ever ships.
+name: Tests
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint (gofmt, vet, tidy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "::error::These files need 'gofmt -w':"
+            echo "$unformatted"
+            exit 1
+          fi
+      - name: go vet (linux)
+        run: go vet ./...
+      - name: go vet (windows)
+        run: GOOS=windows go vet ./...
+      - name: go mod tidy
+        run: go mod tidy -diff
+
+  go-test:
+    name: Go tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Test
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Linux" ]; then
+            go test -race -count=1 -coverprofile=coverage.out ./...
+            go tool cover -func=coverage.out | tail -n 1
+          else
+            go test -count=1 ./...
+          fi
+      - name: Cross-compile
+        shell: bash
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          GOOS=windows GOARCH=amd64 go build -o /dev/null ./cmd/deskmotive
+          GOOS=linux GOARCH=amd64 go build -o /dev/null ./cmd/deskmotive
+          GOOS=linux GOARCH=arm64 go build -o /dev/null ./cmd/deskmotive
+
+  web-test:
+    name: Viewer tests (Node)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: npm test
