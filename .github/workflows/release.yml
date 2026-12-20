@@ -52,9 +52,23 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  installer:
+    name: Windows installer test
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: deskmotive-${{ needs.build.outputs.version }}
+          path: dist
+      - name: Install, check, uninstall
+        shell: pwsh
+        run: ./scripts/test-installer.ps1 -Setup dist/Deskmotive-Setup-windows-amd64.exe -Version "${{ needs.build.outputs.version }}"
+
   publish:
     name: Publish GitHub release
-    needs: build
+    needs: [build, installer]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -87,7 +101,7 @@ jobs:
           {
             echo
             echo "---"
-            echo "**Downloads:** \`Deskmotive-windows-amd64.exe\` for Windows, \`Deskmotive-x86_64.AppImage\` for Linux (\`chmod +x\` it first). Verify with \`SHA256SUMS.txt\`."
+            echo "**Downloads:** \`Deskmotive-Setup-windows-amd64.exe\` (installer, recommended) or the portable \`Deskmotive-windows-amd64.exe\` for Windows, \`Deskmotive-x86_64.AppImage\` for Linux (\`chmod +x\` it first). Verify with \`SHA256SUMS.txt\`."
           } >> notes.md
           prerelease=""
           case "$VERSION" in *-*) prerelease="--prerelease" ;; esac

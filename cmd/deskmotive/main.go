@@ -7,12 +7,15 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"log"
 	"math"
 	"net"
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -23,6 +26,7 @@ import (
 	"github.com/haraknic/Deskmotive/internal/encoder"
 	"github.com/haraknic/Deskmotive/internal/netinfo"
 	"github.com/haraknic/Deskmotive/internal/server"
+	"github.com/haraknic/Deskmotive/internal/update"
 )
 
 // version is stamped at build time: -ldflags "-X main.version=1.2.3".
@@ -38,6 +42,7 @@ type options struct {
 	noAuth    bool
 	noBrowser bool
 	noMDNS    bool
+	noUpdate  bool
 	demo      bool
 	advertise string
 	mode      string
@@ -61,6 +66,7 @@ func parseFlags(args []string) (options, error) {
 	fs.BoolVar(&o.noAuth, "no-auth", false, "do not require a pairing code (trusted networks only)")
 	fs.BoolVar(&o.noBrowser, "no-browser", false, "do not open the host dashboard on start")
 	fs.BoolVar(&o.noMDNS, "no-mdns", false, "do not announce deskmotive.local on the network")
+	fs.BoolVar(&o.noUpdate, "no-update-check", false, "never check GitHub for new versions")
 	fs.BoolVar(&o.demo, "demo", false, "stream an animated test pattern instead of a real display")
 	fs.StringVar(&o.advertise, "advertise", "", "address to show in the link and QR code (default: auto-detected LAN IP)")
 	fs.StringVar(&o.mode, "mode", "desktop", "default stream mode: desktop (crisp text, tiles) or game (GPU video, lowest latency)")
@@ -178,6 +184,24 @@ func run(o options) error {
 		}
 		return nil
 	}
+	// After an update restart, carry on where the old version left off:
+	// same pairing code and display, so viewers reconnect by themselves.
+	cacheDir := update.CacheDir()
+	update.CleanupOld()
+	resume, resumed := update.LoadResume(cacheDir, 5*time.Minute)
+	if resumed {
+		if cfg.Code == "" {
+			cfg.Code = resume.Code
+		}
+		if o.display < 0 && resume.Display < len(ds) {
+			o.display = resume.Display
+		}
+		if o.mode == "desktop" && resume.Mode == "game" {
+			cfg.DefaultMode = "game"
+		}
+		o.noBrowser = true // the dashboard tab reloads itself
+	}
+
 	cfg.Display = o.display
 	if cfg.Display < 0 {
 		cfg.Display = defaultDisplay(ds)
@@ -190,8 +214,32 @@ func run(o options) error {
 	defer stop()
 	cfg.OnQuit = stop
 
-	srv := server.New(cfg)
-	ln, err := net.Listen("tcp", fmt.Sprintf(":%d", o.port))
+	var srv *server.Server
+	var relaunchMu sync.Mutex
+	var relaunch func() error
+	if !o.noUpdate && !o.demo {
+		upd := update.New(update.Config{Current: version, Dir: filepath.Join(cacheDir, "updates"), Logf: log.Printf})
+		go upd.Run(ctx)
+		cfg.Updater = upd
+		cfg.OnUpdate = func() error {
+			r, err := upd.Apply()
+			if err != nil {
+				return err
+			}
+			update.SaveResume(cacheDir, update.Resume{Code: srv.Pairing().Code(), Display: srv.Display(), Mode: cfg.DefaultMode})
+			relaunchMu.Lock()
+			relaunch = r
+			relaunchMu.Unlock()
+			go func() {
+				time.Sleep(300 * time.Millisecond) // let the dashboard get its reply
+				stop()
+			}()
+			return nil
+		}
+	}
+
+	srv = server.New(cfg)
+	ln, err := listenRetry(fmt.Sprintf(":%d", o.port), resumed)
 	if err != nil {
 		return fmt.Errorf("cannot listen on port %d: %w (is Deskmotive already running? try --port)", o.port, err)
 	}
@@ -227,12 +275,33 @@ func run(o options) error {
 		defer cancel()
 		httpSrv.Shutdown(sctx)
 		srv.Close()
+		ln.Close()
+		relaunchMu.Lock()
+		r := relaunch
+		relaunchMu.Unlock()
+		if r != nil {
+			fmt.Println("Starting the new version…")
+			return r()
+		}
 		return nil
 	case err := <-errc:
 		if errors.Is(err, http.ErrServerClosed) {
 			return nil
 		}
 		return err
+	}
+}
+
+// listenRetry binds the port; right after an update restart the previous
+// version may still be releasing it, so keep trying for a few seconds.
+func listenRetry(addr string, patient bool) (net.Listener, error) {
+	deadline := time.Now().Add(8 * time.Second)
+	for {
+		ln, err := net.Listen("tcp", addr)
+		if err == nil || !patient || time.Now().After(deadline) {
+			return ln, err
+		}
+		time.Sleep(250 * time.Millisecond)
 	}
 }
 

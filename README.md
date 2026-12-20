@@ -88,11 +88,12 @@ The host is a single Go binary with no runtime dependencies. The viewer is a web
 
 | Platform | Download |
 | --- | --- |
-| Windows 10/11 (x64) | [`Deskmotive-windows-amd64.exe`](https://github.com/haraknic/Deskmotive/releases/latest/download/Deskmotive-windows-amd64.exe) |
+| Windows 10/11 (x64), **installer** (recommended) | [`Deskmotive-Setup-windows-amd64.exe`](https://github.com/haraknic/Deskmotive/releases/latest/download/Deskmotive-Setup-windows-amd64.exe) |
+| Windows 10/11 (x64), portable | [`Deskmotive-windows-amd64.exe`](https://github.com/haraknic/Deskmotive/releases/latest/download/Deskmotive-windows-amd64.exe) |
 | Linux, X11 (x64) | [`Deskmotive-x86_64.AppImage`](https://github.com/haraknic/Deskmotive/releases/latest/download/Deskmotive-x86_64.AppImage) |
 | Linux tarballs (x64, arm64) | [all release files](https://github.com/haraknic/Deskmotive/releases/latest) |
 
-**2. Run it.** On Windows, double-click the `.exe` and click **Allow** when Windows Firewall asks about *private* networks. On Linux:
+**2. Run it.** On Windows, run the installer: it puts Deskmotive in *Program Files* with a Start menu entry, includes FFmpeg for [Game mode](#game-mode), and adds a firewall rule for private networks, so Windows doesn't have to ask. Uninstall it from **Settings → Apps** like any other program. The portable `.exe` runs from anywhere; click **Allow** when Windows Firewall asks about *private* networks. On Linux:
 
 ```bash
 chmod +x Deskmotive-x86_64.AppImage
@@ -139,7 +140,7 @@ Desktop mode (the default) sends sharp, lossless text and costs almost nothing w
 
 **Requirements**
 
-- [FFmpeg](https://ffmpeg.org/download.html) on the PC: on `PATH`, next to `deskmotive.exe`, or passed with `--ffmpeg`. On Windows, `winget install Gyan.FFmpeg` is the quickest way.
+- FFmpeg on the PC. **The Windows installer includes it.** Otherwise put [FFmpeg](https://ffmpeg.org/download.html) on `PATH` or next to `deskmotive.exe`, or pass `--ffmpeg` (on Windows, `winget install Gyan.FFmpeg`).
 - A viewer browser that can decode H.264 over WebRTC: Chrome, Edge, Brave and Firefox all can. In Firefox, keep the *OpenH264* plugin enabled (`about:addons` → Plugins).
 
 **Encoders.** `--game-encoder auto` (the default) tries them in this order:
@@ -160,6 +161,16 @@ If the CPU encoder cannot keep up (say a demanding game is using the cores), `au
 4. Press <kbd>F</kbd> for fullscreen and <kbd>S</kbd> for stats. *Net + display* is the browser's own estimate of network, decode and display time.
 
 The video arrives on **UDP port 7777** (same number as the web page). When Windows Firewall asks, allow Deskmotive on private networks; that covers both.
+
+## Updates
+
+Deskmotive checks GitHub for a new release when it starts and every six hours. When there is one, it **downloads it in the background**, verifies it against the release's `SHA256SUMS.txt`, and shows a banner on the dashboard:
+
+- **Installed with the installer:** *Install and restart* runs the new installer silently. Windows shows one permission prompt, because Program Files needs administrator rights. Deskmotive restarts when it is done.
+- **Portable `.exe` or AppImage:** *Install and restart* swaps the file in place and restarts.
+- **Anything else** (tarballs, `go run`): the banner links to the release page.
+
+Nothing is installed until you click, and the restart keeps the pairing code and the shared display, so viewers reconnect by themselves. The check is one HTTPS request to `api.github.com` that sends nothing but `Deskmotive/<version>` as its user agent. `--no-update-check` turns it off entirely.
 
 ## How it works
 
@@ -226,6 +237,7 @@ Every flag is optional.
 | `--game-fps` | `120` | Game mode frame rate, 30–240 (also capped by the display's refresh rate) |
 | `--game-bitrate` | `30` | Game mode bitrate in Mbit/s, 2–200 |
 | `--ffmpeg` | auto | Path to FFmpeg for Game mode |
+| `--no-update-check` | off | Never check GitHub for new versions |
 | `--list` | | List displays and exit |
 | `--demo` | | Stream an animated test pattern (no display needed) |
 | `--version` | | Print the version |
@@ -308,6 +320,8 @@ internal/protocol/  binary wire format (mirrored in web/static/protocol.js)
 internal/server/    HTTP + WebSocket server, sessions, pairing, dashboard API,
                     shared per-display capture, Game mode WebRTC sessions
 internal/video/     Game mode: NV12 conversion, FFmpeg encoders, latency probes
+internal/update/    update check, verified background download, self-install
+packaging/          Windows installer (NSIS) and Linux AppImage files
 internal/netinfo/   LAN address discovery and ranking
 internal/discovery/ mDNS announcement (deskmotive.local)
 web/static/         viewer and dashboard (plain HTML, CSS and ES modules)
