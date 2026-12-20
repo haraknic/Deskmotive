@@ -190,3 +190,17 @@ td { font-family: var(--mono); font-size: 13px; }
 .empty { color: var(--muted); font-size: 14px; padding: 18px 0 6px; }
 .settings { display: flex; flex-wrap: wrap; gap: 8px; }
 .lead { margin: 0 0 6px; color: var(--muted); }
+
+/* update banner */
+.update {
+  display: flex; align-items: center; gap: 16px; margin-bottom: 18px; padding: 14px 18px;
+  border-radius: var(--radius); border: 1px solid rgba(255, 180, 90, .35);
+  background: linear-gradient(135deg, rgba(255, 180, 90, .12), rgba(255, 79, 123, .08));
+}
+.update[data-state="error"] { border-color: rgba(255, 107, 107, .45); background: rgba(255, 107, 107, .08); }
+.update-text { flex: 1; display: grid; gap: 3px; }
+.update-text strong { font-size: 15px; }
+.update-text .muted { font-size: 13px; }
+.update-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.update-bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .08); overflow: hidden; margin-top: 6px; }
+.update-bar span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent-2), var(--accent)); transition: width .3s; }

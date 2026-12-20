@@ -46,6 +46,19 @@ trap 'rm -f "$ROOT"/cmd/deskmotive/rsrc_windows_*.syso' EXIT
 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$WIN_LDFLAGS" \
   -o "$DIST/Deskmotive-windows-amd64.exe" ./cmd/deskmotive
 
+echo "==> Windows installer (bundles FFmpeg for Game mode)"
+for s in 16 24 32 48 64 128 256; do
+  rsvg-convert -w "$s" -h "$s" web/static/logo.svg -o "$BUILD/icon-$s.png"
+done
+icotool -c -o "$BUILD/deskmotive.ico" "$BUILD"/icon-{16,24,32,48,64,128,256}.png
+"$ROOT/scripts/fetch-ffmpeg.sh"
+makensis -V2 -NOCD \
+  -DVERSION="$VERSION" -DNUMVERSION="$NUMERIC.0" \
+  -DAPPEXE="$DIST/Deskmotive-windows-amd64.exe" -DFFMPEGDIR="$BUILD/ffmpeg" \
+  -DICON="$BUILD/deskmotive.ico" -DLICENSE="$ROOT/LICENSE" \
+  -DOUTFILE="$DIST/Deskmotive-Setup-windows-amd64.exe" \
+  packaging/windows/installer.nsi
+
 for arch in amd64 arm64; do
   echo "==> Linux ($arch)"
   mkdir -p "$BUILD/linux-$arch"

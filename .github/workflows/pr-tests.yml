@@ -53,3 +53,22 @@ jobs:
         run: ./scripts/build-release.sh "0.0.0-pr.${{ github.event.pull_request.number }}"
         env:
           APPIMAGETOOL: ${{ runner.temp }}/appimagetool
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pr-build
+          path: dist/Deskmotive-Setup-windows-amd64.exe
+          retention-days: 3
+
+  installer:
+    name: Windows installer test
+    needs: package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: pr-build
+          path: dist
+      - name: Install, check, uninstall
+        shell: pwsh
+        run: ./scripts/test-installer.ps1 -Setup dist/Deskmotive-Setup-windows-amd64.exe -Version "0.0.0-pr.${{ github.event.pull_request.number }}"

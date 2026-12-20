@@ -109,15 +109,72 @@ function renderViewers(s) {
   }));
 }
 
+// ---------- updates ----------
+
+let loadedVersion = "";
+let installing = false;
+
+function renderUpdate(u) {
+  const box = $("update");
+  const chip = $("version");
+  chip.title = u?.state === "up-to-date" ? "Up to date" : "";
+  const show = u && !["disabled", "idle", "checking", "up-to-date"].includes(u.state);
+  box.hidden = !show && !installing;
+  if (!show) return;
+  const v = u.latest ? `v${u.latest}` : "";
+  const notes = $("update-notes");
+  notes.hidden = !u.notesUrl;
+  if (u.notesUrl) notes.href = u.notesUrl;
+  $("update-bar").hidden = u.state !== "downloading";
+  $("update-fill").style.width = `${Math.round((u.progress || 0) * 100)}%`;
+  $("update-install").hidden = u.state !== "ready";
+  $("update-retry").hidden = u.state !== "error";
+  box.dataset.state = u.state;
+  const text = {
+    downloading: [`Downloading Deskmotive ${v}…`, `${Math.round((u.progress || 0) * 100)}%, in the background. You can keep streaming.`],
+    ready: [`Deskmotive ${v} is ready to install`, "Downloaded and verified. Viewers reconnect by themselves after the restart."],
+    installing: [`Installing Deskmotive ${v}…`, u.kind === "installer" ? "Approve the Windows prompt. Deskmotive restarts when it is done." : "Deskmotive restarts in a moment."],
+    available: [`Deskmotive ${v} is available`, "This copy cannot update itself. Download the new version from the release page."],
+    error: [u.latest ? `Could not update to ${v}` : "Could not check for updates", u.error || ""],
+  }[u.state] || ["", ""];
+  $("update-title").textContent = text[0];
+  $("update-detail").textContent = text[1];
+}
+
+$("update-install").addEventListener("click", async () => {
+  $("update-install").disabled = true;
+  const res = await fetch("api/host/update/install", { method: "POST", headers: ACTION_HEADERS }).catch(() => null);
+  $("update-install").disabled = false;
+  if (res?.ok) {
+    installing = true;
+    $("update-title").textContent = "Installing…";
+    $("update-detail").textContent = "Deskmotive restarts in a moment. This page reloads by itself.";
+    $("update-install").hidden = true;
+  } else {
+    $("update-detail").textContent = res ? await res.text() : "The host did not answer.";
+  }
+});
+
+$("update-retry").addEventListener("click", () => {
+  fetch("api/host/update/check", { method: "POST", headers: ACTION_HEADERS }).catch(() => {});
+});
+
 async function refresh() {
   let s;
   try {
     s = await (await fetch("api/host/state", { cache: "no-store" })).json();
   } catch {
-    $("live").textContent = "Host stopped";
+    $("live").textContent = installing ? "Restarting with the new version…" : "Host stopped";
     $("live").classList.remove("on");
     return;
   }
+  // A different version answering means an update just finished.
+  if (loadedVersion && s.version !== loadedVersion) {
+    location.reload();
+    return;
+  }
+  loadedVersion = s.version;
+  renderUpdate(s.update);
   $("version").textContent = `v${s.version}`;
   $("code-wrap").hidden = !s.authRequired;
   $("code").textContent = s.code.replace(/(\d{3})(?=\d)/g, "$1 ");

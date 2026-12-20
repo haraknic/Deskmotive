@@ -23,6 +23,7 @@ import (
 	"github.com/haraknic/Deskmotive/internal/capture"
 	"github.com/haraknic/Deskmotive/internal/encoder"
 	"github.com/haraknic/Deskmotive/internal/netinfo"
+	"github.com/haraknic/Deskmotive/internal/update"
 	"github.com/haraknic/Deskmotive/internal/video"
 	"github.com/haraknic/Deskmotive/web"
 )
@@ -59,6 +60,10 @@ type Config struct {
 	Logf     func(format string, args ...any)
 	// OnQuit is called when "Stop" is pressed on the dashboard.
 	OnQuit func()
+	// Updater, when set, is shown on the dashboard; OnUpdate installs a
+	// downloaded update (and restarts Deskmotive).
+	Updater  Updater
+	OnUpdate func() error
 	// StartVideo replaces the FFmpeg encoder (tests).
 	StartVideo func(ctx context.Context, spec video.Spec, first []byte) (video.Source, error)
 }
@@ -197,6 +202,8 @@ func (s *Server) routes() {
 	m.Handle("POST /api/host/display", s.localOnly(http.HandlerFunc(s.handleHostDisplay)))
 	m.Handle("GET /api/host/qr.png", s.localOnly(http.HandlerFunc(s.handleQR)))
 	m.Handle("POST /api/host/quit", s.localOnly(http.HandlerFunc(s.handleQuit)))
+	m.Handle("POST /api/host/update/check", s.localOnly(http.HandlerFunc(s.handleUpdateCheck)))
+	m.Handle("POST /api/host/update/install", s.localOnly(http.HandlerFunc(s.handleUpdateInstall)))
 	s.mux = m
 }
 
@@ -243,6 +250,41 @@ func (s *Server) localOnly(h http.Handler) http.Handler {
 }
 
 const csrfHeader = "X-Deskmotive"
+
+// Updater is what the dashboard needs from the updater.
+type Updater interface {
+	Status() update.Status
+	CheckNow()
+}
+
+func (s *Server) updateStatus() any {
+	if s.cfg.Updater == nil {
+		return nil
+	}
+	return s.cfg.Updater.Status()
+}
+
+func (s *Server) handleUpdateCheck(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.Updater == nil {
+		http.Error(w, "updates are disabled", http.StatusNotFound)
+		return
+	}
+	s.cfg.Updater.CheckNow()
+	w.WriteHeader(http.StatusAccepted)
+}
+
+func (s *Server) handleUpdateInstall(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.OnUpdate == nil {
+		http.Error(w, "updates are disabled", http.StatusNotFound)
+		return
+	}
+	if err := s.cfg.OnUpdate(); err != nil {
+		http.Error(w, err.Error(), http.StatusConflict)
+		return
+	}
+	s.cfg.Logf("installing update from the dashboard; Deskmotive will restart")
+	writeJSON(w, map[string]any{"installing": true})
+}
 
 func (s *Server) handleQuit(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"stopping": s.cfg.OnQuit != nil})
@@ -333,6 +375,7 @@ func (s *Server) handleHostState(w http.ResponseWriter, r *http.Request) {
 		"quality":      s.cfg.Quality,
 		"codec":        s.cfg.Mode.String(),
 		"uptimeSec":    int(time.Since(s.started).Seconds()),
+		"update":       s.updateStatus(),
 	})
 }
 

@@ -18,6 +18,19 @@
       <button id="btn-stop" class="btn" type="button" title="Stop sharing and quit Deskmotive">Stop</button>
     </header>
 
+    <section id="update" class="update" role="status" hidden>
+      <div class="update-text">
+        <strong id="update-title"></strong>
+        <span id="update-detail" class="muted"></span>
+        <div id="update-bar" class="update-bar" hidden><span id="update-fill"></span></div>
+      </div>
+      <div class="update-actions">
+        <a id="update-notes" class="btn ghost" target="_blank" rel="noreferrer" hidden>What's new</a>
+        <button id="update-retry" class="btn" type="button" hidden>Try again</button>
+        <button id="update-install" class="btn primary" type="button" hidden>Install and restart</button>
+      </div>
+    </section>
+
     <div class="grid">
       <section class="panel" aria-labelledby="h-connect">
         <h2 id="h-connect">Connect your laptop</h2>
