@@ -53,7 +53,7 @@ jobs:
         run: ./scripts/build-release.sh "0.0.0-pr.${{ github.event.pull_request.number }}"
         env:
           APPIMAGETOOL: ${{ runner.temp }}/appimagetool
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pr-build
           path: dist/Deskmotive-Setup-windows-amd64.exe
