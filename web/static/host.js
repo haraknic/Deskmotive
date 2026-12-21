@@ -177,6 +177,19 @@ async function refresh() {
   renderUpdate(s.update);
   $("version").textContent = `v${s.version}`;
   $("code-wrap").hidden = !s.authRequired;
+  const tlsNote = $("tls-note");
+  if (s.tls) {
+    tlsNote.className = "tls-note on";
+    tlsNote.textContent = "";
+    const head = document.createElement("strong");
+    head.textContent = "Encrypted (TLS). ";
+    const fp = document.createElement("code");
+    fp.textContent = s.fingerprint;
+    tlsNote.append(head, "The first visit shows a certificate warning, because the certificate is self-signed. To be sure it is this PC, check the certificate's SHA-256 fingerprint in the browser matches: ", fp);
+  } else {
+    tlsNote.className = "tls-note off";
+    tlsNote.textContent = "Not encrypted (--no-tls): anyone on this network can watch the stream.";
+  }
   $("code").textContent = s.code.replace(/(\d{3})(?=\d)/g, "$1 ");
   renderURLs(s);
   renderDisplays(s);

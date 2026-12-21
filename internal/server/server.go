@@ -44,6 +44,11 @@ type Config struct {
 	// Advertise overrides the auto-detected LAN address shown to users
 	// (an IP or host name, without scheme or port).
 	Advertise string
+	// TLS marks that the listener encrypts LAN traffic; plain HTTP from
+	// other machines is then redirected to https. CertFingerprint is shown
+	// on the dashboard so the certificate can be checked in the browser.
+	TLS             bool
+	CertFingerprint string
 
 	// Game mode (hardware H.264 over WebRTC).
 	DefaultMode     string // "desktop" (default) or "game"
@@ -184,7 +189,30 @@ func (s *Server) SetDisplay(i int) error {
 }
 
 // Handler returns the HTTP handler.
-func (s *Server) Handler() http.Handler { return s.mux }
+func (s *Server) Handler() http.Handler {
+	if !s.cfg.TLS {
+		return s.mux
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.TLS == nil && !netinfo.IsLoopbackHost(r.RemoteAddr) {
+			// Never answer a LAN client in the clear: send it to https.
+			// Path only and an empty body, so nothing from the request (a
+			// pairing code in a query string) is echoed back unencrypted.
+			w.Header().Set("Location", "https://"+r.Host+r.URL.EscapedPath())
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusPermanentRedirect)
+			return
+		}
+		s.mux.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) scheme() string {
+	if s.cfg.TLS {
+		return "https"
+	}
+	return "http"
+}
 
 func (s *Server) routes() {
 	sub, err := fs.Sub(web.FS, "static")
@@ -313,11 +341,11 @@ func (s *Server) handleInfo(w http.ResponseWriter, r *http.Request) {
 // URLs lists the addresses viewers can open, best guess first.
 func (s *Server) URLs() []string {
 	if s.cfg.Advertise != "" {
-		return []string{fmt.Sprintf("http://%s/", net.JoinHostPort(s.cfg.Advertise, strconv.Itoa(s.cfg.Port)))}
+		return []string{fmt.Sprintf("%s://%s/", s.scheme(), net.JoinHostPort(s.cfg.Advertise, strconv.Itoa(s.cfg.Port)))}
 	}
 	var out []string
 	for _, a := range netinfo.LANAddrs() {
-		out = append(out, fmt.Sprintf("http://%s:%d/", a.IP, s.cfg.Port))
+		out = append(out, fmt.Sprintf("%s://%s:%d/", s.scheme(), a.IP, s.cfg.Port))
 	}
 	return out
 }
@@ -366,6 +394,8 @@ func (s *Server) handleHostState(w http.ResponseWriter, r *http.Request) {
 		"version":      s.cfg.Version,
 		"code":         s.pairing.Code(),
 		"authRequired": s.pairing.Required(),
+		"tls":          s.cfg.TLS,
+		"fingerprint":  s.cfg.CertFingerprint,
 		"urls":         urls,
 		"port":         s.cfg.Port,
 		"display":      s.Display(),

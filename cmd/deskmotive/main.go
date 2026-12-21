@@ -4,6 +4,7 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
@@ -22,6 +23,7 @@ import (
 	qrcode "github.com/skip2/go-qrcode"
 
 	"github.com/haraknic/Deskmotive/internal/capture"
+	"github.com/haraknic/Deskmotive/internal/certs"
 	"github.com/haraknic/Deskmotive/internal/discovery"
 	"github.com/haraknic/Deskmotive/internal/encoder"
 	"github.com/haraknic/Deskmotive/internal/netinfo"
@@ -43,6 +45,7 @@ type options struct {
 	noBrowser bool
 	noMDNS    bool
 	noUpdate  bool
+	noTLS     bool
 	demo      bool
 	advertise string
 	mode      string
@@ -67,6 +70,7 @@ func parseFlags(args []string) (options, error) {
 	fs.BoolVar(&o.noBrowser, "no-browser", false, "do not open the host dashboard on start")
 	fs.BoolVar(&o.noMDNS, "no-mdns", false, "do not announce deskmotive.local on the network")
 	fs.BoolVar(&o.noUpdate, "no-update-check", false, "never check GitHub for new versions")
+	fs.BoolVar(&o.noTLS, "no-tls", false, "serve the network unencrypted (plain HTTP), as before 0.3")
 	fs.BoolVar(&o.demo, "demo", false, "stream an animated test pattern instead of a real display")
 	fs.StringVar(&o.advertise, "advertise", "", "address to show in the link and QR code (default: auto-detected LAN IP)")
 	fs.StringVar(&o.mode, "mode", "desktop", "default stream mode: desktop (crisp text, tiles) or game (GPU video, lowest latency)")
@@ -238,11 +242,28 @@ func run(o options) error {
 		}
 	}
 
+	// Encrypt everything that crosses the network (TLS 1.3, hardware AES:
+	// microseconds per frame). The certificate is self-signed and reused,
+	// so each browser accepts it once.
+	var tlsCfg *tls.Config
+	if !o.noTLS {
+		cert, created, err := certs.LoadOrCreate(certs.Dir(), certHosts(o.advertise), time.Now())
+		if err != nil {
+			return fmt.Errorf("creating the TLS certificate: %w (run with --no-tls to skip encryption)", err)
+		}
+		if created {
+			log.Printf("created a new TLS certificate (fingerprint %s)", cert.Fingerprint)
+		}
+		tlsCfg = server.TLSConfig(cert.TLS)
+		cfg.TLS, cfg.CertFingerprint = true, cert.Fingerprint
+	}
+
 	srv = server.New(cfg)
-	ln, err := listenRetry(fmt.Sprintf(":%d", o.port), resumed)
+	raw, err := listenRetry(fmt.Sprintf(":%d", o.port), resumed)
 	if err != nil {
 		return fmt.Errorf("cannot listen on port %d: %w (is Deskmotive already running? try --port)", o.port, err)
 	}
+	ln := server.NewMixedListener(raw, tlsCfg)
 	httpSrv := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 
 	var ann *discovery.Announcer
@@ -290,6 +311,19 @@ func run(o options) error {
 		}
 		return err
 	}
+}
+
+// certHosts are the names the certificate must cover: loopback, the mDNS
+// name, every LAN address and the --advertise host.
+func certHosts(advertise string) []string {
+	hosts := []string{"localhost", "127.0.0.1", "::1", discovery.Hostname + ".local"}
+	for _, a := range netinfo.LANAddrs() {
+		hosts = append(hosts, a.IP.String())
+	}
+	if advertise != "" {
+		hosts = append(hosts, advertise)
+	}
+	return hosts
 }
 
 // listenRetry binds the port; right after an update restart the previous
@@ -374,7 +408,16 @@ func printBanner(srv *server.Server, ds []capture.Display, mdns bool) {
 		}
 	}
 	if mdns {
-		fmt.Printf("   %shttp://%s.local:%d/%s\n", dim, discovery.Hostname, cfg.Port, reset)
+		scheme := "http"
+		if cfg.TLS {
+			scheme = "https"
+		}
+		fmt.Printf("   %s%s://%s.local:%d/%s\n", dim, scheme, discovery.Hostname, cfg.Port, reset)
+	}
+	if cfg.TLS {
+		fmt.Printf("\n  %sEncrypted%s  %sTLS, self-signed: the first visit shows a certificate warning. Its SHA-256\n             fingerprint should start with %s%s\n", bold, reset, dim, cfg.CertFingerprint[:23], reset)
+	} else {
+		fmt.Printf("\n  %sNot encrypted (--no-tls): anyone on this network can watch the stream.%s\n", dim, reset)
 	}
 	if srv.Pairing().Required() {
 		fmt.Printf("\n  %sPairing code%s  %s%s%s\n", bold, reset, orange+bold, spaced(srv.Pairing().Code()), reset)
