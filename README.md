@@ -104,7 +104,9 @@ A console window prints the address, the pairing code and a QR code, and the **d
 
 <p align="center"><img src="docs/assets/dashboard.jpg" alt="The Deskmotive host dashboard showing the viewer URL, pairing code, QR code, display picker and live viewer stats" width="820"></p>
 
-**3. On the laptop, open the address** (for example `http://192.168.1.42:7777`), type the pairing code, then press <kbd>F</kbd> for fullscreen. Scanning the QR code with a phone or tablet skips the code entirely.
+**3. On the laptop, open the address** (for example `https://192.168.1.42:7777`), type the pairing code, then press <kbd>F</kbd> for fullscreen. Scanning the QR code with a phone or tablet skips the code entirely.
+
+The connection is encrypted with a certificate Deskmotive makes for itself, so **the first visit shows a certificate warning**. In Chrome or Edge choose **Advanced → Proceed**; in Firefox **Advanced → Accept the risk and continue**. The browser remembers the choice. To be sure you are talking to your PC, compare the certificate's SHA-256 fingerprint (click the warning or padlock icon → certificate) with the one shown on the dashboard.
 
 <p align="center"><img src="docs/assets/viewer.jpg" alt="The viewer on the laptop, showing the shared display with the toolbar and the stats overlay" width="820"><br><sub>The viewer running <code>--demo</code>, with the toolbar and the <kbd>S</kbd> stats overlay.</sub></p>
 
@@ -126,7 +128,7 @@ Windows only lets you drag windows onto a display it believes exists. The laptop
 An HDMI or DisplayPort "dummy plug" (a few dollars) makes the graphics card think a monitor is attached. Plug it into a free port, extend the desktop to it as above, and choose it in the dashboard. This also works on Linux hosts, where virtual display support depends on your graphics driver.
 
 > [!TIP]
-> Turn off the laptop's screen saver and sleep timer while you use it as a monitor (Linux Mint: **System Settings → Power Management** and **Screensaver**). Browsers only allow pages to keep the screen awake over HTTPS, and Deskmotive is plain HTTP on your LAN.
+> The viewer asks the browser to keep the laptop's screen awake while it streams. If your screen saver still kicks in, turn it off while you use the laptop as a monitor (Linux Mint: **System Settings → Power Management** and **Screensaver**).
 
 ## Game mode
 
@@ -238,6 +240,7 @@ Every flag is optional.
 | `--game-bitrate` | `30` | Game mode bitrate in Mbit/s, 2–200 |
 | `--ffmpeg` | auto | Path to FFmpeg for Game mode |
 | `--no-update-check` | off | Never check GitHub for new versions |
+| `--no-tls` | off | Serve the network unencrypted (plain HTTP), as before 0.3 |
 | `--list` | | List displays and exit |
 | `--demo` | | Stream an animated test pattern (no display needed) |
 | `--version` | | Print the version |
@@ -249,8 +252,9 @@ Viewer shortcuts: <kbd>F</kbd> fullscreen, <kbd>S</kbd> stats overlay, <kbd>G</k
 - The viewer and dashboard are served on your LAN only. Nothing is sent to the internet.
 - A new random **6-digit pairing code** is generated on every start (or set your own with `--code`). After five wrong codes, that address is locked out for a minute.
 - The **dashboard** (pairing code, display switch, stop button) only answers requests from the PC itself. Its Host header check blocks DNS rebinding, and state-changing calls need a custom header that other websites cannot send.
-- Game mode video travels over WebRTC (DTLS-SRTP, so it is encrypted) on UDP port 7777. The connection is only set up through the paired WebSocket.
-- Traffic is plain HTTP and WebSocket, which is normal for a home LAN but not encrypted. Do not run Deskmotive on networks you do not trust, such as public Wi-Fi.
+- **Everything on the network is encrypted.** The viewer page, the pairing code and Desktop mode frames travel over HTTPS and secure WebSockets (TLS 1.3, AES-GCM). Game mode video uses WebRTC's own encryption (DTLS-SRTP), and its connection is negotiated over that same encrypted WebSocket. On the PC itself the dashboard stays on plain `http://127.0.0.1`, which never leaves the machine. Plain HTTP from another device is redirected to HTTPS and never answered in the clear.
+- **Latency cost: none you can measure.** Encryption uses the CPU's hardware AES, so a 200 KB frame costs microseconds; the only extra delay is one round trip when a viewer first connects. In a benchmark on the development PC, frame round trips took 1.2–2.3 ms plain and 1.3–1.7 ms encrypted.
+- **The certificate is self-signed.** Deskmotive creates it on first start (ECDSA P-256, stored in your user profile, renewed automatically) and keeps it, so each browser accepts it once. That stops anyone on the network from reading the stream. Someone who can actively intercept your LAN could present a different certificate; the dashboard shows the real fingerprint so you can check. `--no-tls` turns encryption off.
 
 Found a vulnerability? See [SECURITY.md](SECURITY.md).
 
@@ -274,7 +278,7 @@ Deskmotive captures the screen and serves it over the network, which is exactly 
 <details>
 <summary><b>Why isn't it 127.0.0.1?</b></summary>
 
-`127.0.0.x` is the *loopback* range: it always means "this same machine", so the laptop can never reach the PC through it. Your router gives the PC a LAN address such as `192.168.1.42`, and that is what the laptop opens. If the laptop resolves mDNS (Linux Mint does, through Avahi), `http://deskmotive.local:7777` works too.
+`127.0.0.x` is the *loopback* range: it always means "this same machine", so the laptop can never reach the PC through it. Your router gives the PC a LAN address such as `192.168.1.42`, and that is what the laptop opens. If the laptop resolves mDNS (Linux Mint does, through Avahi), `https://deskmotive.local:7777` works too.
 </details>
 
 <details>
@@ -321,6 +325,7 @@ internal/server/    HTTP + WebSocket server, sessions, pairing, dashboard API,
                     shared per-display capture, Game mode WebRTC sessions
 internal/video/     Game mode: NV12 conversion, FFmpeg encoders, latency probes
 internal/update/    update check, verified background download, self-install
+internal/certs/     self-signed TLS certificate: create, persist, renew
 packaging/          Windows installer (NSIS) and Linux AppImage files
 internal/netinfo/   LAN address discovery and ranking
 internal/discovery/ mDNS announcement (deskmotive.local)

@@ -204,3 +204,8 @@ td { font-family: var(--mono); font-size: 13px; }
 .update-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .update-bar { height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .08); overflow: hidden; margin-top: 6px; }
 .update-bar span { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--accent-2), var(--accent)); transition: width .3s; }
+
+.tls-note { margin: 14px 0 0; font-size: 12px; line-height: 1.5; color: var(--muted); }
+.tls-note.on strong { color: var(--ok); }
+.tls-note.off { color: var(--warn); }
+.tls-note code { display: block; margin-top: 4px; font: 11px var(--mono); word-break: break-all; color: var(--text); }

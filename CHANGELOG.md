@@ -6,6 +6,22 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-21
+
+### Added
+
+- **Encryption on the network.** The viewer, the pairing code and Desktop mode frames now travel over HTTPS and secure WebSockets (TLS 1.3), on the same port. Game mode's WebRTC negotiation runs over that encrypted channel too; its video was already encrypted (DTLS-SRTP). The certificate is self-signed, created on first start, stored in your user profile and renewed automatically; the dashboard shows its fingerprint. Encryption costs no measurable latency.
+- `--no-tls` serves the network unencrypted, as before.
+- Viewers now keep the laptop screen awake while streaming (the Screen Wake Lock API needs HTTPS).
+
+### Changed
+
+- Share links and the QR code use `https://`. Plain HTTP from another device is redirected to HTTPS and never answered in the clear; the dashboard on the PC itself stays on `http://127.0.0.1`.
+
+### Upgrading
+
+- After updating, **reload the viewer page on the laptop once** (or open the new `https://` address). The first visit shows a certificate warning to accept once.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added
@@ -49,7 +65,8 @@ First public release.
 - `--demo` mode with synthetic displays for trying Deskmotive without a real screen.
 - CI: tests on Linux (race detector) and Windows, viewer tests in Node, packaging dry runs on every pull request, a gatekeeper bot that closes pull requests with failing tests, and automated releases of the Windows `.exe` and Linux AppImage.
 
-[Unreleased]: https://github.com/haraknic/Deskmotive/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/haraknic/Deskmotive/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/haraknic/Deskmotive/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/haraknic/Deskmotive/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/haraknic/Deskmotive/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/haraknic/Deskmotive/releases/tag/v0.1.0
